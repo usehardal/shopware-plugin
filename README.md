@@ -1,8 +1,20 @@
+<p align="center">
+  <a href="https://usehardal.com/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://imge.usehardal.com/cdn/logo/new/svg/hnav0hronsb1fttdnmph.svg?raw=1">
+      <source media="(prefers-color-scheme: light)" srcset="https://imge.usehardal.com/cdn/logo/new/svg/ptlior6hfvknmblekenh.svg?raw=1">
+      <img src="https://imge.usehardal.com/cdn/logo/new/svg/ptlior6hfvknmblekenh.svg?raw=1" alt="Hardal" width="180">
+    </picture>
+  </a>
+</p>
+
 # Hardal Analytics for Shopware 6
 
 Install the current Hardal web tracker on a Shopware 6 Storefront from **Extensions → My extensions → Upload extension**. The plugin registers Hardal in Shopware's cookie consent manager and sends the standard ecommerce and account events. Each sales channel has its own tracking domain, tenant, and source.
 
 There is no Hardal account link and no OAuth. Compatible with Shopware 6.5, 6.6, and 6.7 (`shopware/core` and `shopware/storefront` `^6.5 || ^6.6 || ^6.7`) and the default Storefront theme.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ## Install
 
@@ -126,3 +138,9 @@ GitHub Actions workflow `validate`, job `checks`, runs on pull requests and on p
 - `bash scripts/build-zip.sh`
 
 The same commands can be run locally. The unit tests do not boot a Shopware kernel. They cover config validation, sales-channel isolation, the Storefront output guard, cookie `granted` / `denied` transitions, the standard events, consent-gated identify, and purchase reload deduplication.
+
+## Links
+
+- [Hardal documentation](https://docs.usehardal.com)
+- [Hardal website](https://usehardal.com)
+- [Report an issue](https://github.com/usehardal/shopware-plugin/issues)
