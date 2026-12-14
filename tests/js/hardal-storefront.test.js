@@ -1,0 +1,517 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const hardal = require('../../src/Resources/public/hardal-analytics.js');
+
+const tee = {
+    type: 'product',
+    item_id: 'SW10001',
+    item_name: 'Tee',
+    unitNet: 100,
+    totalNet: 100,
+    quantity: 1,
+    item_category: 'Shirts',
+    item_brand: 'Hardal',
+    tax: 19
+};
+
+const cap = {
+    type: 'product',
+    item_id: 'SW10002',
+    item_name: 'Cap',
+    unitNet: 10,
+    totalNet: 20,
+    quantity: 2,
+    item_category: 'Accessories',
+    item_brand: 'Hardal',
+    tax: 3.8
+};
+
+const shipping = {
+    type: 'shipping',
+    item_id: 'shipping',
+    item_name: 'Shipping',
+    unitNet: 5.99,
+    totalNet: 5.99,
+    quantity: 1
+};
+
+const promotion = {
+    type: 'promotion',
+    totalNet: -10,
+    unitNet: -10,
+    quantity: 1
+};
+
+function hrdRecorder() {
+    const calls = [];
+    return {
+        calls,
+        hrd: {
+            consent(state) {
+                calls.push(['consent', state]);
+            },
+            track(name, payload) {
+                calls.push(['track', name, payload]);
+            }
+        }
+    };
+}
+
+function storagePair() {
+    return {
+        session: hardal.memoryStorage(),
+        local: hardal.memoryStorage()
+    };
+}
+
+test('view_item, add_to_cart, begin_checkout and purchase exclude tax and shipping', () => {
+    const view = hardal.commercePayload('view_item', { currency: 'eur', lines: [tee, shipping] });
+    assert.equal(view.payload.currency, 'EUR');
+    assert.equal(view.payload.value, 100);
+    assert.equal(view.payload.items.length, 1);
+    assert.equal(view.payload.items[0].quantity, 1);
+    assert.equal(view.payload.items[0].price, 100);
+    assert.equal(view.payload.items[0].item_id, 'SW10001');
+    assert.equal(view.payload.items[0].item_brand, 'Hardal');
+    assert.equal(view.payload.items[0].item_category, 'Shirts');
+    assert.equal('tax' in view.payload, false);
+    assert.equal('shipping' in view.payload, false);
+
+    const added = hardal.buildAddToCartPayload('EUR', {
+        item_id: 'SW10002',
+        item_name: 'Cap',
+        price: 10,
+        item_category: 'Accessories',
+        item_brand: 'Hardal'
+    }, 2);
+    assert.equal(added.value, 20);
+    assert.equal(added.items[0].quantity, 2);
+    assert.equal(added.items[0].price, 10);
+    assert.equal('tax' in added, false);
+
+    const checkout = hardal.commercePayload('begin_checkout', {
+        currency: 'EUR',
+        lines: [tee, cap, shipping, promotion]
+    });
+    assert.equal(checkout.name, 'begin_checkout');
+    assert.equal(checkout.payload.value, 110);
+    assert.equal(checkout.payload.items.length, 2);
+    assert.equal(checkout.payload.items[1].quantity, 2);
+
+    const purchase = hardal.commercePayload('purchase', {
+        currency: 'EUR',
+        transaction_id: '10001',
+        lines: [tee, cap, shipping, promotion]
+    });
+    assert.deepEqual(Object.keys(purchase.payload), ['transaction_id', 'value', 'currency', 'tax', 'shipping', 'items']);
+    assert.equal(purchase.payload.transaction_id, '10001');
+    assert.equal(purchase.payload.value, 110);
+    assert.equal(purchase.payload.tax, 0);
+    assert.equal(purchase.payload.shipping, 0);
+    assert.equal(purchase.payload.currency, 'EUR');
+    assert.equal(purchase.payload.items[0].item_id, 'SW10001');
+});
+
+test('events wait for hrd.track and then send once, consent first, in order', () => {
+    const recorder = hrdRecorder();
+    const window = {};
+    const runtime = hardal.createRuntime({ window, ledger: hardal.createPurchaseLedger(storagePair()) });
+    runtime.setConsent('denied');
+    runtime.enqueue(hardal.commercePayload('view_item', { currency: 'EUR', lines: [tee] }));
+    runtime.enqueue(hardal.commercePayload('begin_checkout', { currency: 'EUR', lines: [tee, cap] }));
+    runtime.enqueue(hardal.commercePayload('purchase', {
+        currency: 'EUR',
+        transaction_id: '10001',
+        lines: [tee]
+    }));
+
+    assert.equal(runtime.flush(), false);
+    assert.equal(recorder.calls.length, 0);
+
+    window.hrd = { track: recorder.hrd.track };
+    assert.equal(runtime.flush(), false);
+
+    window.hrd = recorder.hrd;
+    assert.equal(runtime.flush(), true);
+    assert.equal(runtime.flush(), true);
+    assert.deepEqual(recorder.calls.map((call) => call[0] === 'consent' ? call[1] : call[1]), [
+        'denied',
+        'view_item',
+        'begin_checkout',
+        'purchase'
+    ]);
+    assert.equal(recorder.calls[0][0], 'consent');
+    assert.equal(recorder.calls[1][2].value, 100);
+    assert.equal(recorder.calls[2][2].value, 120);
+    assert.equal(recorder.calls[3][2].transaction_id, '10001');
+    assert.equal(recorder.calls[3][2].value, 100);
+});
+
+test('purchase reload is deduped across sessionStorage, localStorage and the order guard', () => {
+    const storage = storagePair();
+    const recorder = hrdRecorder();
+    const window = { hrd: recorder.hrd };
+    const purchase = hardal.commercePayload('purchase', {
+        currency: 'EUR',
+        transaction_id: '10001',
+        lines: [tee, shipping]
+    });
+
+    const first = hardal.createRuntime({ window, ledger: hardal.createPurchaseLedger(storage) });
+    first.setConsent('granted');
+    first.enqueue(purchase);
+    first.flush();
+    assert.equal(recorder.calls.filter((call) => call[1] === 'purchase').length, 1);
+    assert.equal(storage.session.getItem('hardal-analytics:purchase:10001'), '1');
+    assert.equal(storage.local.getItem('hardal-analytics:purchase:10001'), '1');
+    assert.equal(storage.session.getItem('hardal-analytics:order-guard:10001'), '10001');
+    assert.equal(storage.local.getItem('hardal-analytics:order-guard:10001'), '10001');
+
+    const reloaded = hardal.createRuntime({ window, ledger: hardal.createPurchaseLedger(storage) });
+    reloaded.enqueue(purchase);
+    reloaded.flush();
+    assert.equal(recorder.calls.filter((call) => call[1] === 'purchase').length, 1);
+
+    const guardOnly = storagePair();
+    guardOnly.session.setItem('hardal-analytics:order-guard:10002', '10002');
+    const guarded = hardal.createRuntime({
+        window,
+        ledger: hardal.createPurchaseLedger(guardOnly)
+    });
+    guarded.enqueue(hardal.commercePayload('purchase', {
+        currency: 'EUR',
+        transaction_id: '10002',
+        lines: [tee]
+    }));
+    guarded.flush();
+    assert.equal(recorder.calls.filter((call) => call[2] && call[2].transaction_id === '10002').length, 0);
+});
+
+test('cookie consent starts from the cookie and follows COOKIE_CONFIGURATION_UPDATE without reload', () => {
+    assert.equal(hardal.COOKIE_CONFIGURATION_UPDATE, 'CookieConfiguration_Update');
+    assert.equal(hardal.readConsentCookie({ cookie: 'session-=1; hardal-analytics=1' }), '1');
+    assert.equal(hardal.readConsentCookie({ cookie: '' }), null);
+    assert.equal(hardal.consentFromUpdate({ cookie: '' }, { detail: { 'hardal-analytics': true } }), 'granted');
+    assert.equal(hardal.consentFromUpdate({ cookie: 'hardal-analytics=1' }, { detail: { 'hardal-analytics': false } }), 'denied');
+
+    const handlers = {};
+    const recorder = hrdRecorder();
+    const document = {
+        cookie: '',
+        getElementById() {
+            return null;
+        },
+        addEventListener() {},
+        $emitter: {
+            subscribe(name, handler) {
+                handlers[name] = handler;
+            }
+        }
+    };
+    const window = {
+        hrd: recorder.hrd,
+        sessionStorage: hardal.memoryStorage(),
+        localStorage: hardal.memoryStorage(),
+        document
+    };
+
+    hardal.boot(window, document);
+    assert.equal(recorder.calls[0][1], 'denied');
+
+    handlers[hardal.COOKIE_CONFIGURATION_UPDATE]({ detail: { 'hardal-analytics': true } });
+    handlers[hardal.COOKIE_CONFIGURATION_UPDATE]({ detail: { 'hardal-analytics': false } });
+    assert.deepEqual(recorder.calls.map((call) => call[1]), ['denied', 'granted', 'denied']);
+});
+
+test('a stored statistics cookie grants consent before the page event is sent', () => {
+    const recorder = hrdRecorder();
+    const document = {
+        cookie: 'hardal-analytics=1',
+        getElementById(id) {
+            if (id !== 'hardal-analytics-page-events') {
+                return null;
+            }
+            return {
+                textContent: JSON.stringify({
+                    events: [hardal.commercePayload('view_item', { currency: 'EUR', lines: [tee] })]
+                })
+            };
+        },
+        addEventListener() {},
+        $emitter: { subscribe() {} }
+    };
+    hardal.boot({
+        hrd: recorder.hrd,
+        sessionStorage: hardal.memoryStorage(),
+        localStorage: hardal.memoryStorage(),
+        document
+    }, document);
+
+    assert.deepEqual(recorder.calls.map((call) => call[1]), ['granted', 'view_item']);
+    assert.equal(recorder.calls[1][2].value, 100);
+});
+
+test('add to cart reads the product form once for product, listing and off-canvas forms', () => {
+    const form = {
+        action: '/checkout/line-item/add',
+        hasAttribute(name) {
+            return name === 'data-add-to-cart';
+        },
+        getAttribute(name) {
+            return name === 'action' ? '/checkout/line-item/add' : null;
+        },
+        querySelector(selector) {
+            if (selector === '[data-hardal-item]') {
+                return {
+                    getAttribute() {
+                        return JSON.stringify({
+                            productId: 'product-id',
+                            currency: 'EUR',
+                            item: {
+                                item_id: 'SW10002',
+                                item_name: 'Cap',
+                                price: 10,
+                                quantity: 1,
+                                item_category: 'Accessories',
+                                item_brand: 'Hardal'
+                            }
+                        });
+                    }
+                };
+            }
+            if (String(selector).indexOf('quantity') !== -1) {
+                return { value: '3' };
+            }
+            return null;
+        }
+    };
+
+    const payload = hardal.parseAddToCartForm(form);
+    assert.equal(payload.value, 30);
+    assert.equal(payload.items[0].quantity, 3);
+    assert.equal(payload.items[0].item_id, 'SW10002');
+
+    const recorder = hrdRecorder();
+    const runtime = hardal.createRuntime({
+        window: { hrd: recorder.hrd },
+        ledger: hardal.createPurchaseLedger(storagePair())
+    });
+    runtime.setConsent('granted');
+    assert.equal(runtime.trackAddToCart(payload, 1000), true);
+    assert.equal(runtime.trackAddToCart(payload, 1500), false);
+    assert.equal(runtime.trackAddToCart(payload, 2000), true);
+    assert.equal(recorder.calls.filter((call) => call[1] === 'add_to_cart').length, 2);
+
+    const listeners = [];
+    const document = {
+        cookie: '',
+        getElementById() { return null; },
+        addEventListener(type, handler, capture) {
+            listeners.push({ type, handler, capture });
+        },
+        $emitter: { subscribe() {} }
+    };
+    hardal.boot({
+        hrd: recorder.hrd,
+        sessionStorage: hardal.memoryStorage(),
+        localStorage: hardal.memoryStorage(),
+        document,
+        setInterval() { return 1; },
+        clearInterval() {},
+        setTimeout() { return 1; }
+    }, document);
+    const submit = listeners.find((listener) => listener.type === 'submit' && listener.capture === true);
+    assert.ok(submit);
+    submit.handler({ target: form });
+    assert.equal(recorder.calls.filter((call) => call[1] === 'add_to_cart').length, 3);
+});
+
+test('canonical item, list, search, checkout and account events keep value free of shipping', () => {
+    const item = hardal.normalizeItem({
+        item_id: 'SW10001',
+        item_sku: 'SW10001',
+        productId: 'product-id',
+        item_name: 'Tee',
+        item_brand: 'Hardal',
+        item_category: 'Clothes',
+        item_category2: 'Shirts',
+        item_category3: 'Tees',
+        item_variant: 'Blue / M',
+        item_url: 'https://shop.example/tee',
+        price: 100,
+        discount: 25.21,
+        index: 2
+    }, 1, 2);
+    assert.equal(item.item_id, 'SW10001');
+    assert.equal(item.item_sku, 'SW10001');
+    assert.equal(item.item_category2, 'Shirts');
+    assert.equal(item.item_category3, 'Tees');
+    assert.equal(item.item_variant, 'Blue / M');
+    assert.equal(item.discount, 25.21);
+    assert.equal(item.index, 2);
+
+    const list = hardal.commercePayload('view_item_list', {
+        item_list_id: 'cat-1',
+        item_list_name: 'Shirts',
+        items: [{ ...tee, index: 0 }, shipping]
+    });
+    assert.equal(list.payload.items.length, 1);
+    assert.equal(list.payload.items[0].index, 0);
+
+    const selected = hardal.commercePayload('select_item', {
+        item_list_id: 'search',
+        item_list_name: 'speaker',
+        items: [tee]
+    });
+    assert.equal(selected.payload.item_list_id, 'search');
+    assert.equal(selected.payload.items[0].item_id, 'SW10001');
+
+    assert.deepEqual(hardal.commercePayload('search', { search_term: 'bluetooth speaker' }).payload, {
+        search_term: 'bluetooth speaker'
+    });
+    assert.deepEqual(hardal.commercePayload('login', {}).payload, { method: 'Shopware' });
+    assert.deepEqual(hardal.commercePayload('sign_up', {}).payload, { method: 'Shopware' });
+
+    const checkout = hardal.commercePayload('begin_checkout', {
+        currency: 'EUR',
+        coupon: 'WELCOME10',
+        lines: [tee, shipping, promotion]
+    });
+    assert.equal(checkout.payload.value, 90);
+    assert.equal(checkout.payload.coupon, 'WELCOME10');
+
+    const shippingInfo = hardal.commercePayload('add_shipping_info', {
+        currency: 'EUR',
+        shipping_tier: 'Standard',
+        lines: [tee, shipping]
+    });
+    assert.equal(shippingInfo.payload.shipping_tier, 'Standard');
+    assert.equal(shippingInfo.payload.value, 100);
+
+    const payment = hardal.commercePayload('add_payment_info', {
+        currency: 'EUR',
+        payment_type: 'Invoice',
+        lines: [tee]
+    });
+    assert.equal(payment.payload.payment_type, 'Invoice');
+
+    const removed = hardal.commercePayload('remove_from_cart', { currency: 'EUR', lines: [tee] });
+    assert.equal(removed.payload.value, 100);
+    const saved = hardal.commercePayload('add_to_wishlist', { currency: 'EUR', lines: [tee] });
+    assert.equal(saved.name, 'add_to_wishlist');
+
+    const priced = hardal.commercePayload('purchase', {
+        currency: 'EUR',
+        transaction_id: '10001',
+        tax: 19,
+        shipping: 4.2,
+        lines: [tee, shipping]
+    });
+    assert.equal(priced.payload.value, 100);
+    assert.equal(priced.payload.tax, 19);
+    assert.equal(priced.payload.shipping, 4.2);
+});
+
+test('identify runs only after consent is granted and again when consent is switched on', async () => {
+    assert.equal(hardal.shouldIdentify({
+        identifyEnabled: true,
+        consent: 'granted',
+        consentStatus: 'granted',
+        userId: 'customer-1'
+    }), true);
+    assert.equal(hardal.shouldIdentify({
+        identifyEnabled: true,
+        consent: 'denied',
+        consentStatus: 'granted',
+        userId: 'customer-1'
+    }), false);
+    assert.equal(hardal.shouldIdentify({
+        identifyEnabled: false,
+        consent: 'granted',
+        consentStatus: 'granted',
+        userId: 'customer-1'
+    }), false);
+    assert.equal(hardal.shouldIdentify({
+        identifyEnabled: true,
+        consent: 'granted',
+        consentStatus: 'denied',
+        userId: 'customer-1'
+    }), false);
+    assert.deepEqual(hardal.identifyTraits({
+        email: 'ada@example.com',
+        firstName: 'Ada',
+        lastName: '',
+        phone: '   ',
+        city: 'Berlin',
+        password: 'secret'
+    }), { email: 'ada@example.com', firstName: 'Ada', city: 'Berlin' });
+
+    let consentState = 'denied';
+    const calls = [];
+    const fetches = [];
+    const handlers = {};
+    const hrd = {
+        consent(state) {
+            consentState = state;
+            calls.push(['consent', state]);
+        },
+        consentStatus() {
+            return { data: { consent: consentState } };
+        },
+        identify(userId, traits) {
+            calls.push(['identify', userId, traits]);
+        },
+        track(name, payload) {
+            calls.push(['track', name, payload]);
+        }
+    };
+    const document = {
+        cookie: '',
+        getElementById(id) {
+            if (id === 'hardal-analytics-runtime') {
+                return { textContent: JSON.stringify({ identifyEnabled: true, identifyUrl: '/hardal/identify' }) };
+            }
+            if (id === 'hardal-analytics-page-events') {
+                return { textContent: JSON.stringify({ events: [hardal.commercePayload('view_item', { currency: 'EUR', lines: [tee] })] }) };
+            }
+            return null;
+        },
+        addEventListener() {},
+        $emitter: {
+            subscribe(name, handler) {
+                handlers[name] = handler;
+            }
+        }
+    };
+    hardal.boot({
+        hrd,
+        sessionStorage: hardal.memoryStorage(),
+        localStorage: hardal.memoryStorage(),
+        document,
+        fetch(url) {
+            fetches.push(url);
+            return Promise.resolve({
+                status: 200,
+                json: async () => ({
+                    userId: 'customer-1',
+                    traits: { email: 'ada@example.com', firstName: 'Ada', lastName: '' }
+                })
+            });
+        }
+    }, document);
+
+    assert.equal(fetches.length, 0);
+    assert.equal(calls.some((call) => call[0] === 'identify'), false);
+    assert.equal(calls.some((call) => call[1] === 'view_item'), true);
+
+    handlers[hardal.COOKIE_CONFIGURATION_UPDATE]({ detail: { 'hardal-analytics': true } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const identify = calls.find((call) => call[0] === 'identify');
+    assert.ok(identify);
+    assert.equal(identify[1], 'customer-1');
+    assert.deepEqual(identify[2], { email: 'ada@example.com', firstName: 'Ada' });
+    assert.equal(fetches[0], '/hardal/identify');
+    const identifyAt = calls.findIndex((call) => call[0] === 'identify');
+    const consentAt = calls.findIndex((call) => call[0] === 'consent' && call[1] === 'granted');
+    assert.ok(consentAt !== -1 && identifyAt > consentAt);
+});

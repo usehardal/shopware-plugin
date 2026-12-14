@@ -1,0 +1,13 @@
+{% sw_extends '@Storefront/storefront/component/product/card/wishlist.html.twig' %}
+
+{% block component_product_wishlist %}
+    <div data-hardal-wishlist-host>
+        {% if product is defined and product %}
+            {% set hardalItem = hardal_product_json(product) %}
+            {% if hardalItem %}
+                <input type="hidden" data-hardal-item="{{ hardalItem }}">
+            {% endif %}
+        {% endif %}
+        {{ parent() }}
+    </div>
+{% endblock %}

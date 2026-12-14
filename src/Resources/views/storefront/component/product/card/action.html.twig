@@ -1,0 +1,11 @@
+{% sw_extends '@Storefront/storefront/component/product/card/action.html.twig' %}
+
+{% block component_product_box_action_form %}
+    {% if product is defined and product %}
+        {% set hardalItem = hardal_product_json(product) %}
+        {% if hardalItem %}
+            <input type="hidden" data-hardal-item="{{ hardalItem }}">
+        {% endif %}
+    {% endif %}
+    {{ parent() }}
+{% endblock %}

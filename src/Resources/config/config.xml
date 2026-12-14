@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Hardal Analytics</title>
+        <title lang="de-DE">Hardal Analytics</title>
+
+        <input-field type="text">
+            <name>trackingDomain</name>
+            <label>Tracking domain</label>
+            <label lang="de-DE">Tracking-Domain</label>
+            <placeholder>https://track.example.com</placeholder>
+            <placeholder lang="de-DE">https://track.example.com</placeholder>
+            <helpText>Required. Tracking domain is missing or invalid. Use an HTTPS origin with no path, for example https://track.example.com. A trailing slash is removed. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
+            <helpText lang="de-DE">Pflichtfeld. Nur eine HTTPS-Basis-URL ohne Pfad, zum Beispiel https://track.example.com. Ein abschließender Schrägstrich wird entfernt. Solange Tracking-Domain, Mandanten-ID und Quellen-ID nicht gültig sind, gibt das Plugin im Storefront nichts aus.</helpText>
+            <required>true</required>
+        </input-field>
+
+        <input-field type="text">
+            <name>tenantId</name>
+            <label>Tenant ID</label>
+            <label lang="de-DE">Mandanten-ID</label>
+            <helpText>Required. Tenant ID is required. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
+            <helpText lang="de-DE">Pflichtfeld. Ohne Mandanten-ID wird der Tracker nicht ausgegeben.</helpText>
+            <required>true</required>
+        </input-field>
+
+        <input-field type="text">
+            <name>sourceId</name>
+            <label>Source ID</label>
+            <label lang="de-DE">Quellen-ID</label>
+            <helpText>Required. Source ID is required. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
+            <helpText lang="de-DE">Pflichtfeld. Ohne Quellen-ID wird der Tracker nicht ausgegeben.</helpText>
+            <required>true</required>
+        </input-field>
+
+        <input-field type="bool">
+            <name>autoTrack</name>
+            <label>Auto-track</label>
+            <label lang="de-DE">Automatisch tracken</label>
+            <helpText>Default on. Sets data-auto-track on the tracker. When on, Hardal collects page_view, scroll milestones and outbound clicks.</helpText>
+            <helpText lang="de-DE">Standardmäßig an. Setzt data-auto-track. Damit erfasst Hardal page_view, Scroll-Meilensteine und ausgehende Klicks.</helpText>
+            <defaultValue>true</defaultValue>
+        </input-field>
+
+        <input-field type="bool">
+            <name>spaTracking</name>
+            <label>SPA tracking</label>
+            <label lang="de-DE">SPA-Tracking</label>
+            <helpText>Default on. Sets data-spa on the tracker. When on, Hardal tracks History API and hash route changes.</helpText>
+            <helpText lang="de-DE">Standardmäßig an. Setzt data-spa. Damit erfasst Hardal Seitenwechsel über die History-API und Hash-Routen.</helpText>
+            <defaultValue>true</defaultValue>
+        </input-field>
+
+        <input-field type="bool">
+            <name>identifyEnabled</name>
+            <label>Identify logged-in customers</label>
+            <label lang="de-DE">Angemeldete Kunden identifizieren</label>
+            <helpText>Default on. After statistics consent is granted, signed-in customers are sent with hrd.identify. The customer profile is loaded from an uncached request and is never written into anonymous HTML.</helpText>
+            <helpText lang="de-DE">Standardmäßig an. Nach erteilter Statistik-Einwilligung wird ein angemeldeter Kunde mit hrd.identify gesendet. Das Profil kommt aus einer nicht gecachten Anfrage und steht nie im anonymen HTML.</helpText>
+            <defaultValue>true</defaultValue>
+        </input-field>
+    </card>
+</config>
