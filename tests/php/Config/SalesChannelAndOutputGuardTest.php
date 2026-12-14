@@ -120,6 +120,14 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         self::assertStringNotContainsString('<script>alert', $html);
         self::assertStringContainsString('\u003C', $html);
         self::assertStringContainsString('src="/bundles/hardalanalytics/hardal-analytics.js?v=1"', $html);
+        $httpShop = $renderer->render(
+            $config,
+            'denied',
+            [],
+            'http://127.0.0.1:8080/bundles/hardalanalytics/hardal-analytics.js',
+            true
+        );
+        self::assertStringContainsString('src="http://127.0.0.1:8080/bundles/hardalanalytics/hardal-analytics.js"', $httpShop);
 
         $granted = $renderer->render($config, 'granted', [], 'https://cdn.example.com/bundles/hardalanalytics/hardal-analytics.js', true);
         self::assertStringContainsString('data-consent="granted"', $granted);

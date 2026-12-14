@@ -131,7 +131,8 @@ final class TrackerMarkupRenderer
             return $src;
         }
 
-        if (($parts['scheme'] ?? '') === 'https' && isset($parts['host']) && $parts['host'] !== '') {
+        $scheme = $parts['scheme'] ?? '';
+        if (($scheme === 'https' || $scheme === 'http') && isset($parts['host']) && $parts['host'] !== '') {
             return $src;
         }
 
