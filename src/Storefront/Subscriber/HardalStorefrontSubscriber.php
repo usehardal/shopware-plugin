@@ -14,6 +14,7 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Content\Category\CategoryEntity;
 use Shopware\Core\Content\Product\Events\ProductListingResultEvent;
+use Shopware\Core\Content\Product\Events\ProductSearchResultEvent;
 use Shopware\Core\Content\Product\ProductEntity;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
@@ -58,6 +59,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             'kernel.response' => ['protectPrivateMarkup', -1000],
             ProductPageLoadedEvent::class => 'onProductPage',
             ProductListingResultEvent::class => 'onListing',
+            ProductSearchResultEvent::class => 'onListing',
             CheckoutCartPageLoadedEvent::class => 'onCart',
             CheckoutConfirmPageLoadedEvent::class => 'onCheckoutConfirm',
             CheckoutFinishPageLoadedEvent::class => 'onCheckoutFinish',

@@ -8,10 +8,22 @@ use Hardal\Analytics\Ecommerce\IdentifyPayload;
 use Hardal\Analytics\Ecommerce\OrderTrackingCustomField;
 use Hardal\Analytics\Ecommerce\ProductItemFactory;
 use Hardal\Analytics\Ecommerce\PurchaseDedup;
+use Hardal\Analytics\Storefront\Subscriber\HardalStorefrontSubscriber;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Content\Product\Events\ProductListingResultEvent;
+use Shopware\Core\Content\Product\Events\ProductSearchResultEvent;
 
 final class StandardEventsTest extends TestCase
 {
+    public function testSearchAndCategoryResultsEachSubscribeToOnListing(): void
+    {
+        require_once dirname(__DIR__, 3) . '/stubs/platform.php';
+
+        $events = HardalStorefrontSubscriber::getSubscribedEvents();
+        self::assertSame('onListing', $events[ProductSearchResultEvent::class] ?? null);
+        self::assertSame('onListing', $events[ProductListingResultEvent::class] ?? null);
+    }
+
     public function testCanonicalItemCarriesCategoriesVariantUrlSkuAndDiscount(): void
     {
         $item = (new ProductItemFactory())->fromPrice(

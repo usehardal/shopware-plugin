@@ -544,6 +544,8 @@ namespace Shopware\Core\Content\Product\Events {
             return new \Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult();
         }
     }
+
+    class ProductSearchResultEvent extends ProductListingResultEvent {}
 }
 
 namespace Shopware\Core\Content\Product\SalesChannel {
