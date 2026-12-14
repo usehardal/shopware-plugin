@@ -326,6 +326,62 @@ test('add to cart reads the product form once for product, listing and off-canva
     assert.equal(recorder.calls.filter((call) => call[1] === 'add_to_cart').length, 3);
 });
 
+test('cart and wishlist actions suppress duplicates only within one second', (t) => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const { hrd, calls } = hrdRecorder();
+    const listeners = {};
+    const document = {
+        cookie: '',
+        getElementById() { return null; },
+        addEventListener(type, handler) {
+            (listeners[type] ||= []).push(handler);
+        },
+        $emitter: { subscribe() {} }
+    };
+    hardal.boot({ hrd, ...storagePair(), document }, document);
+    const data = JSON.stringify({
+        currency: 'EUR',
+        item: { item_id: 'SW10002', item_name: 'Cap', price: 10, quantity: 1 }
+    });
+    const form = {
+        getAttribute(name) {
+            if (name === 'data-hardal-item') return data;
+            return name === 'action' ? this.action : null;
+        },
+        querySelector() { return null; }
+    };
+    function submit(action) {
+        form.action = '/checkout/line-item/' + action;
+        listeners.submit.forEach((handler) => handler({ target: form }));
+    }
+    const button = {
+        parentNode: form,
+        matches(selector) { return selector === '[data-add-to-wishlist="true"]'; }
+    };
+    const wish = () => listeners.click.forEach((handler) => handler({ target: button }));
+    submit('delete');
+    wish();
+    now += 500;
+    submit('delete');
+    wish();
+    submit('add');
+    now += 500;
+    submit('delete');
+    wish();
+
+    const events = calls.filter(([method]) => method === 'track');
+    assert.deepEqual(events.map(([, name]) => name), [
+        'remove_from_cart', 'add_to_wishlist', 'add_to_cart', 'remove_from_cart', 'add_to_wishlist'
+    ]);
+    for (const [, , payload] of events) {
+        assert.equal(payload.currency, 'EUR');
+        assert.equal(payload.value, 10);
+        assert.equal(payload.items[0].item_id, 'SW10002');
+        assert.equal(payload.items[0].quantity, 1);
+    }
+});
+
 test('canonical item, list, search, checkout and account events keep value free of shipping', () => {
     const item = hardal.normalizeItem({
         item_id: 'SW10001',
@@ -514,6 +570,19 @@ test('identify runs only after consent is granted and again when consent is swit
     const identifyAt = calls.findIndex((call) => call[0] === 'identify');
     const consentAt = calls.findIndex((call) => call[0] === 'consent' && call[1] === 'granted');
     assert.ok(consentAt !== -1 && identifyAt > consentAt);
+
+    const updateConsent = async (granted) => {
+        handlers[hardal.COOKIE_CONFIGURATION_UPDATE]({ detail: { 'hardal-analytics': granted } });
+        await new Promise((resolve) => setImmediate(resolve));
+    };
+    const identifications = () => calls.filter((call) => call[0] === 'identify');
+    await updateConsent(false);
+    assert.equal(consentState, 'denied');
+    assert.deepEqual(identifications(), [identify]);
+    await updateConsent(true);
+    assert.deepEqual(identifications(), [identify, identify]);
+    await updateConsent(true);
+    assert.deepEqual(identifications(), [identify, identify]);
 });
 
 for (const status of [200, 204]) {

@@ -310,7 +310,7 @@
         });
         var queue = [];
         var sent = {};
-        var recentAdds = {};
+        var recentActions = {};
         var consent = null;
         var consentSent = null;
         var identifyPayload = null;
@@ -385,6 +385,10 @@
                 if (state !== 'granted' && state !== 'denied') {
                     return;
                 }
+                if (state === 'denied') {
+                    identifySent = false;
+                    identifyPayload = null;
+                }
                 consent = state;
                 if (isReady() && consentSent !== state) {
                     window.hrd.consent(state);
@@ -437,20 +441,23 @@
                 return true;
             },
             trackAddToCart: function (payload, now) {
+                return this.trackItemAction('add_to_cart', payload, now);
+            },
+            trackItemAction: function (name, payload, now) {
                 if (!payload || !payload.items || !payload.items[0]) {
                     return false;
                 }
                 var item = payload.items[0];
                 var stamp = typeof now === 'number' ? now : Date.now();
-                var key = item.item_id + ':' + item.quantity;
-                var last = recentAdds[key] || 0;
-                if (stamp - last < 1000) {
+                var key = name + ':' + item.item_id + ':' + item.quantity;
+                var last = recentActions[key];
+                if (last !== undefined && stamp - last < 1000) {
                     return false;
                 }
-                recentAdds[key] = stamp;
+                recentActions[key] = stamp;
                 queue.push({
-                    name: 'add_to_cart',
-                    dedupeKey: 'add_to_cart:' + key + ':' + stamp,
+                    name: name,
+                    dedupeKey: key + ':' + stamp,
                     payload: payload
                 });
                 this.flush();
@@ -579,8 +586,7 @@
             if (!removed || !removed.item) {
                 return;
             }
-            runtime.enqueue(hardalLine(removed, 'remove_from_cart'));
-            runtime.flush();
+            runtime.trackItemAction('remove_from_cart', linePayload(removed));
         }, true);
 
         document.addEventListener('click', function (event) {
@@ -595,8 +601,7 @@
                 if (!wished || !wished.item) {
                     return;
                 }
-                runtime.enqueue(hardalLine(wished, 'add_to_wishlist'));
-                runtime.flush();
+                runtime.trackItemAction('add_to_wishlist', linePayload(wished));
                 return;
             }
             var link = closest(target, 'a');
@@ -641,14 +646,8 @@
         }, true);
     }
 
-    function hardalLine(parsed, name) {
-        var quantity = parsed.item.quantity || 1;
-        var payload = buildAddToCartPayload(parsed.currency, parsed.item, quantity);
-        return {
-            name: name,
-            dedupeKey: name + ':' + payload.items[0].item_id + ':' + payload.items[0].quantity,
-            payload: payload
-        };
+    function linePayload(parsed) {
+        return buildAddToCartPayload(parsed.currency, parsed.item, parsed.item.quantity || 1);
     }
 
     function bindConsent(window, document, runtime, config) {
