@@ -515,3 +515,79 @@ test('identify runs only after consent is granted and again when consent is swit
     const consentAt = calls.findIndex((call) => call[0] === 'consent' && call[1] === 'granted');
     assert.ok(consentAt !== -1 && identifyAt > consentAt);
 });
+
+for (const status of [200, 204]) {
+    test(`identify returns ${status} before tracker load and queued events send exactly once`, async () => {
+        const { hrd, calls } = hrdRecorder();
+        hrd.consentStatus = () => ({ data: { consent: 'granted' } });
+        hrd.identify = (id) => calls.push(['identify', id]);
+        const events = [
+            hardal.commercePayload('begin_checkout', { currency: 'EUR', lines: [tee] }),
+            hardal.commercePayload('purchase', { currency: 'EUR', transaction_id: '10001', lines: [tee] })
+        ];
+        let load;
+        let poll;
+        let fetched;
+        const nodes = {
+            'hardal-analytics-runtime': { textContent: JSON.stringify({ identifyEnabled: true, identifyUrl: '/hardal/identify' }) },
+            'hardal-analytics-page-events': { textContent: JSON.stringify({ events }) },
+            'hardal-analytics-tracker': { addEventListener(name, callback) { if (name === 'load') load = callback; } }
+        };
+        const window = {
+            setInterval(callback) { poll = callback; },
+            async fetch(url) {
+                fetched = url;
+                return { status, json: async () => ({ userId: 'customer-1', traits: {} }) };
+            }
+        };
+        hardal.boot(window, {
+            cookie: 'hardal-analytics=1',
+            getElementById: (id) => nodes[id],
+            addEventListener() {}
+        });
+        await new Promise(setImmediate);
+        assert.equal(fetched, '/hardal/identify');
+        window.hrd = hrd;
+        load();
+        const expected = [['consent', 'granted']];
+        if (status === 200) expected.push(['identify', 'customer-1']);
+        expected.push(...events.map((event) => ['track', event.name, event.payload]));
+        assert.deepEqual(calls, expected);
+        poll();
+        assert.deepEqual(calls, expected);
+    });
+}
+
+test('listing refresh suppresses repeated markup and sends changed impressions without internal keys', () => {
+    const { hrd, calls } = hrdRecorder();
+    const handlers = {};
+    const impression = (term, item) => hardal.commercePayload('view_item_list', {
+        item_list_id: 'search', item_list_name: term, items: [item]
+    });
+    const initial = impression('clothing', tee);
+    let listing = initial;
+    hardal.boot({ hrd }, {
+        cookie: '',
+        addEventListener() {},
+        $emitter: { subscribe(name, callback) { handlers[name] = callback; } },
+        getElementById(id) {
+            if (id === 'hardal-analytics-page-events' || id === 'hardal-analytics-listing') {
+                return { textContent: JSON.stringify({ events: [listing] }) };
+            }
+            return null;
+        }
+    });
+    const refresh = handlers['Listing/afterRenderResponse'];
+    refresh();
+    const nextPage = impression('clothing', cap);
+    listing = nextPage;
+    refresh();
+    listing = impression('cap', cap);
+    refresh();
+    refresh();
+    assert.deepEqual(calls.filter(([method]) => method === 'track'), [
+        ['track', 'view_item_list', initial.payload],
+        ['track', 'view_item_list', nextPage.payload],
+        ['track', 'view_item_list', listing.payload]
+    ]);
+});

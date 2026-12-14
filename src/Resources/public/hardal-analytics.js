@@ -119,7 +119,9 @@
             }
             return {
                 name: name,
-                dedupeKey: name + ':' + input.item_list_id + (name === 'select_item' ? ':' + listed[0].item_id : ''),
+                dedupeKey: name + ':' + input.item_list_id + ':' + (name === 'select_item'
+                    ? listed[0].item_id
+                    : JSON.stringify([input.item_list_name, listed.map(function (item) { return item.item_id; })])),
                 payload: {
                     item_list_id: input.item_list_id,
                     item_list_name: input.item_list_name,
@@ -807,9 +809,8 @@
         bindListingRefresh(document, runtime);
         if (config.identifyEnabled && runtime.currentConsent() === 'granted') {
             refreshIdentify(window, runtime, config);
-        } else {
-            flushWhenReady(window, document, runtime);
         }
+        flushWhenReady(window, document, runtime);
         return runtime;
     }
 

@@ -49,6 +49,31 @@ final class StandardEventsTest extends TestCase
         self::assertSame(2, $item['index']);
     }
 
+    public function testListImpressionsDependOnOrderedProductsAndSearchTerm(): void
+    {
+        $factory = new EventPayloadFactory();
+        $tee = ['item_id' => 'SW10001', 'item_name' => 'Tee', 'price' => 10.0];
+        $cap = ['item_id' => 'SW10002', 'item_name' => 'Cap', 'price' => 12.0];
+        $first = $factory->itemList('view_item_list', 'cat-1', 'Clothing', [$tee, $cap]);
+        $repeat = $factory->itemList('view_item_list', 'cat-1', 'Clothing', [$tee, $cap]);
+        $sorted = $factory->itemList('view_item_list', 'cat-1', 'Clothing', [$cap, $tee]);
+        $filtered = $factory->itemList('view_item_list', 'cat-1', 'Clothing', [$tee]);
+        self::assertNotNull($first);
+        self::assertNotNull($repeat);
+        self::assertNotNull($sorted);
+        self::assertNotNull($filtered);
+        self::assertSame($first['dedupeKey'], $repeat['dedupeKey']);
+        self::assertNotSame($first['dedupeKey'], $sorted['dedupeKey']);
+        self::assertNotSame($first['dedupeKey'], $filtered['dedupeKey']);
+
+        $search = $factory->itemList('view_item_list', 'search', 'tee', [$tee]);
+        $other = $factory->itemList('view_item_list', 'search', 'shirt', [$tee]);
+        self::assertNotNull($search);
+        self::assertNotNull($other);
+        self::assertNotSame($search['dedupeKey'], $other['dedupeKey']);
+        self::assertSame(['item_list_id', 'item_list_name', 'items'], array_keys($search['payload']));
+    }
+
     public function testListSearchCartCheckoutAndAccountEvents(): void
     {
         $factory = new EventPayloadFactory();

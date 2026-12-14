@@ -99,11 +99,16 @@ final class EventPayloadFactory
             return null;
         }
 
-        $suffix = $name === 'select_item' ? ':' . (string) $normalized[0]['item_id'] : '';
+        $suffix = $name === 'select_item'
+            ? (string) $normalized[0]['item_id']
+            : json_encode(
+                [$listName, array_column($normalized, 'item_id')],
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+            );
 
         return [
             'name' => $name,
-            'dedupeKey' => $name . ':' . $listId . $suffix,
+            'dedupeKey' => $name . ':' . $listId . ':' . $suffix,
             'payload' => [
                 'item_list_id' => $listId,
                 'item_list_name' => $listName,
