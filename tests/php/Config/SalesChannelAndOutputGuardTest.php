@@ -10,9 +10,19 @@ use Hardal\Analytics\Config\SalesChannelConfigSource;
 use Hardal\Analytics\Config\TrackingConfigFactory;
 use Hardal\Analytics\Cookie\CookieDecorationPolicy;
 use Hardal\Analytics\Cookie\HardalCookieRegistrar;
+use Hardal\Analytics\Ecommerce\AuthEventQueue;
+use Hardal\Analytics\Storefront\HardalRequest;
 use Hardal\Analytics\Storefront\StorefrontRequest;
 use Hardal\Analytics\Storefront\TrackerMarkupRenderer;
+use Hardal\Analytics\Storefront\Twig\HardalTwigExtension;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Checkout\Customer\CustomerEntity;
+use Shopware\Core\System\SalesChannel\SalesChannelContext;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final class SalesChannelAndOutputGuardTest extends TestCase
 {
@@ -24,22 +34,22 @@ final class SalesChannelAndOutputGuardTest extends TestCase
                 return match ($salesChannelId) {
                     'channel-a' => [
                         'trackingDomain' => 'https://a.example/',
-                        'tenantId' => 'tenant-a',
-                        'sourceId' => 'source-a',
+                        'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+                        'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
                         'autoTrack' => true,
                         'spaTracking' => false,
                     ],
                     'channel-b' => [
                         'trackingDomain' => 'https://b.example',
-                        'tenantId' => 'tenant-b',
-                        'sourceId' => 'source-b',
+                        'tenantId' => '11111111-0000-4000-8000-bbbbbbbbbbbb',
+                        'sourceId' => '22222222-0000-4000-8000-bbbbbbbbbbbb',
                         'autoTrack' => false,
                         'spaTracking' => true,
                     ],
                     default => [
                         'trackingDomain' => 'http://invalid.example',
-                        'tenantId' => 'tenant-c',
-                        'sourceId' => 'source-c',
+                        'tenantId' => '11111111-0000-4000-8000-cccccccccccc',
+                        'sourceId' => '22222222-0000-4000-8000-cccccccccccc',
                     ],
                 };
             }
@@ -53,32 +63,111 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         self::assertNotNull($channelB);
         self::assertNull($channelC);
         self::assertSame('https://a.example', $channelA->trackingDomain);
-        self::assertSame('tenant-a', $channelA->tenantId);
-        self::assertSame('source-a', $channelA->sourceId);
+        self::assertSame('11111111-0000-4000-8000-aaaaaaaaaaaa', $channelA->tenantId);
+        self::assertSame('22222222-0000-4000-8000-aaaaaaaaaaaa', $channelA->sourceId);
         self::assertFalse($channelA->spaTracking);
-        self::assertSame('tenant-b', $channelB->tenantId);
+        self::assertSame('11111111-0000-4000-8000-bbbbbbbbbbbb', $channelB->tenantId);
         self::assertNotSame($channelA->tenantId, $channelB->tenantId);
         self::assertNotSame($channelA->trackingDomain, $channelB->trackingDomain);
 
         $renderer = new TrackerMarkupRenderer();
-        $markupA = $renderer->render($channelA, 'denied', [], '/bundles/hardalanalytics/hardal-analytics.js', true);
-        $markupB = $renderer->render($channelB, 'granted', [], '/bundles/hardalanalytics/hardal-analytics.js', true);
+        $markupA = $renderer->render($channelA, [], '/bundles/hardalanalytics/hardal-analytics.js', true);
+        $markupB = $renderer->render($channelB, [], '/bundles/hardalanalytics/hardal-analytics.js', true);
 
-        self::assertStringContainsString('data-tenant-id="tenant-a"', $markupA);
-        self::assertStringContainsString('data-source-id="source-a"', $markupA);
-        self::assertStringNotContainsString('tenant-b', $markupA);
-        self::assertStringContainsString('data-tenant-id="tenant-b"', $markupB);
-        self::assertStringContainsString('data-source-id="source-b"', $markupB);
-        self::assertStringNotContainsString('tenant-a', $markupB);
-        self::assertSame('', $renderer->render($channelC, 'granted', [], '/bundles/hardalanalytics/hardal-analytics.js', true));
+        self::assertStringContainsString('data-tenant-id="11111111-0000-4000-8000-aaaaaaaaaaaa"', $markupA);
+        self::assertStringContainsString('data-source-id="22222222-0000-4000-8000-aaaaaaaaaaaa"', $markupA);
+        self::assertStringNotContainsString('11111111-0000-4000-8000-bbbbbbbbbbbb', $markupA);
+        self::assertStringContainsString('data-tenant-id="11111111-0000-4000-8000-bbbbbbbbbbbb"', $markupB);
+        self::assertStringContainsString('data-source-id="22222222-0000-4000-8000-bbbbbbbbbbbb"', $markupB);
+        self::assertStringNotContainsString('11111111-0000-4000-8000-aaaaaaaaaaaa', $markupB);
+        self::assertSame('', $renderer->render($channelC, [], '/bundles/hardalanalytics/hardal-analytics.js', true));
+    }
+
+    private function twigFor(Request $request): HardalTwigExtension
+    {
+        $request->attributes->set('_routeScope', 'storefront');
+        $request->attributes->set('sw-sales-channel-id', 'shop');
+        $stack = $this->createStub(RequestStack::class);
+        $stack->method('getCurrentRequest')->willReturn($request);
+        $source = $this->createStub(SalesChannelConfigSource::class);
+        $source->method('read')->willReturn([
+            'trackingDomain' => 'https://track.example.com',
+            'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
+        ]);
+        return new HardalTwigExtension(
+            $stack,
+            new SalesChannelConfigResolver($source, new TrackingConfigFactory()),
+            new TrackerMarkupRenderer(),
+            $this->createStub(UrlGeneratorInterface::class)
+        );
+    }
+
+    public function testTwigMarkupIsIdenticalForAllCookiesAndAbsentOnSensitivePages(): void
+    {
+        require_once dirname(__DIR__, 3) . '/stubs/platform.php';
+        $request = new Request();
+        $twig = $this->twigFor($request);
+        $src = '/bundles/hardalanalytics/hardal-analytics.js';
+        $html = $twig->renderMarkup($src);
+        self::assertStringContainsString('tracker.js', $html);
+        self::assertStringNotContainsString('consent', $html);
+        foreach (['1', '0'] as $choice) {
+            $request->cookies->set(HardalCookieRegistrar::COOKIE_NAME, $choice);
+            self::assertSame($html, $twig->renderMarkup($src));
+        }
+
+        $request->attributes->set('_route', 'frontend.account.recover.page');
+        self::assertSame('', $twig->renderMarkup($src));
+        $request->attributes->set('_route', 'frontend.home.page');
+        $request->query->set('token', 'x');
+        self::assertSame('', $twig->renderMarkup($src));
+    }
+
+    public static function cacheCases(): iterable
+    {
+        yield 'search' => [HardalRequest::SEARCH, 'search', false, [], false];
+        yield 'signed-in product' => [HardalRequest::VIEW_ITEM, 'view_item', true, [], false];
+        yield 'login' => [HardalRequest::VIEW_ITEM, 'view_item', true, ['login'], true];
+        yield 'registration' => [HardalRequest::VIEW_ITEM, 'view_item', true, ['sign_up'], true];
+        yield 'cart' => [HardalRequest::VIEW_CART, 'view_cart', false, [], true];
+        yield 'checkout' => [HardalRequest::BEGIN_CHECKOUT, 'begin_checkout', false, [], true];
+        yield 'shipping' => [HardalRequest::ADD_SHIPPING_INFO, 'add_shipping_info', false, [], true];
+        yield 'payment' => [HardalRequest::ADD_PAYMENT_INFO, 'add_payment_info', false, [], true];
+        yield 'purchase' => [HardalRequest::PURCHASE, 'purchase', false, [], true];
+    }
+
+    #[DataProvider('cacheCases')]
+    public function testPrivateMarkup(string $key, string $name, bool $signedIn, array $auth, bool $private): void
+    {
+        require_once dirname(__DIR__, 3) . '/stubs/platform.php';
+        $request = $this->getMockBuilder(Request::class)->onlyMethods(['hasSession', 'getSession'])->getMock();
+        $request->attributes->set($key, ['name' => $name, 'payload' => []]);
+        if ($signedIn) {
+            $context = $this->createStub(SalesChannelContext::class);
+            $context->method('getCustomer')->willReturn(new CustomerEntity());
+            $request->attributes->set('sw-sales-channel-context', $context);
+            $session = $this->createStub(Session::class);
+            $session->method('has')->with(AuthEventQueue::KEY)->willReturn($auth !== []);
+            $session->method('get')->willReturn($auth);
+            $request->method('hasSession')->willReturn(true);
+            $request->method('getSession')->willReturn($session);
+        }
+
+        $html = $this->twigFor($request)->renderMarkup('/bundles/hardalanalytics/hardal-analytics.js');
+        self::assertStringContainsString($name, $html);
+        foreach ($auth as $event) {
+            self::assertStringContainsString($event, $html);
+        }
+        self::assertSame($private, $request->attributes->get(HardalRequest::PRIVATE_MARKUP, false));
     }
 
     public function testRendererOutputsOneTrackerOnlyWhenStorefrontConfigIsValid(): void
     {
         $config = (new TrackingConfigFactory())->fromArray([
             'trackingDomain' => 'https://track.example.com/',
-            'tenantId' => 'tenant',
-            'sourceId' => 'source',
+            'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
             'autoTrack' => false,
             'spaTracking' => true,
         ]);
@@ -104,40 +193,37 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         $renderer = new TrackerMarkupRenderer();
         $html = $renderer->render(
             $config,
-            'denied',
             $events,
             '/bundles/hardalanalytics/hardal-analytics.js?v=1',
             true
         );
 
-        self::assertSame(1, preg_match_all('#<script async src="https://track\.example\.com/tracker\.js"#', $html));
+        self::assertSame(1, preg_match_all('#<script type="application/json" data-src="https://track\.example\.com/tracker\.js"#', $html));
         self::assertSame(1, substr_count($html, 'id="hardal-analytics-tracker"'));
         self::assertStringContainsString('data-auto-track="false"', $html);
         self::assertStringContainsString('data-spa="true"', $html);
-        self::assertStringContainsString('data-consent="denied"', $html);
-        self::assertStringContainsString('data-tenant-id="tenant"', $html);
-        self::assertStringContainsString('data-source-id="source"', $html);
+        self::assertStringNotContainsString('data-consent', $html);
+        self::assertStringContainsString('data-tenant-id="11111111-0000-4000-8000-aaaaaaaaaaaa"', $html);
+        self::assertStringContainsString('data-source-id="22222222-0000-4000-8000-aaaaaaaaaaaa"', $html);
         self::assertStringNotContainsString('<script>alert', $html);
         self::assertStringContainsString('\u003C', $html);
         self::assertStringContainsString('src="/bundles/hardalanalytics/hardal-analytics.js?v=1"', $html);
         $httpShop = $renderer->render(
             $config,
-            'denied',
             [],
             'http://127.0.0.1:8080/bundles/hardalanalytics/hardal-analytics.js',
             true
         );
         self::assertStringContainsString('src="http://127.0.0.1:8080/bundles/hardalanalytics/hardal-analytics.js"', $httpShop);
 
-        $granted = $renderer->render($config, 'granted', [], 'https://cdn.example.com/bundles/hardalanalytics/hardal-analytics.js', true);
-        self::assertStringContainsString('data-consent="granted"', $granted);
-        self::assertStringNotContainsString('id="hardal-analytics-page-events"', $granted);
+        $cdn = $renderer->render($config, [], 'https://cdn.example.com/bundles/hardalanalytics/hardal-analytics.js', true);
+        self::assertStringNotContainsString('data-consent', $cdn);
+        self::assertStringNotContainsString('id="hardal-analytics-page-events"', $cdn);
 
-        self::assertSame('', $renderer->render($config, 'granted', $events, '/bundles/hardalanalytics/hardal-analytics.js', false));
-        self::assertSame('', $renderer->render(null, 'granted', $events, '/bundles/hardalanalytics/hardal-analytics.js', true));
+        self::assertSame('', $renderer->render($config, $events, '/bundles/hardalanalytics/hardal-analytics.js', false));
+        self::assertSame('', $renderer->render(null, $events, '/bundles/hardalanalytics/hardal-analytics.js', true));
         self::assertStringNotContainsString('evil.example', (string) $renderer->render(
             $config,
-            'denied',
             [],
             'https://evil.example/tracker.js',
             true
@@ -166,8 +252,8 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         ];
         $config = (new TrackingConfigFactory())->fromArray([
             'trackingDomain' => 'https://track.example.com',
-            'tenantId' => 'tenant',
-            'sourceId' => 'source',
+            'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
         ]);
         $policy = new CookieDecorationPolicy();
 
@@ -198,6 +284,17 @@ final class SalesChannelAndOutputGuardTest extends TestCase
 
         self::assertSame('cookie.groupStatistical', $groups[1]['snippet_name']);
         self::assertSame(HardalCookieRegistrar::COOKIE_NAME, $groups[1]['entries'][0]['cookie']);
+    }
+
+    public function testCredentialAndRecoveryRequestsAreExcluded(): void
+    {
+        foreach (['hash', 'secure_key', 'access_token', 'token_reset', 'password', 'passwd', 'EMAIL', 'id_customer', 'id_cart'] as $key) {
+            self::assertTrue(StorefrontRequest::isSensitive('frontend.home.page', '/', [$key => 'x']));
+        }
+        self::assertTrue(StorefrontRequest::isSensitive('', '/account/recover', []));
+        self::assertTrue(StorefrontRequest::isSensitive('', '/de/account/recover/password', []));
+        self::assertTrue(StorefrontRequest::isSensitive('frontend.account.recover.page', '/', []));
+        self::assertFalse(StorefrontRequest::isSensitive('', '/checkout/finish', ['orderId' => '42']));
     }
 
     public function testAdministrationIsNeverTreatedAsStorefront(): void

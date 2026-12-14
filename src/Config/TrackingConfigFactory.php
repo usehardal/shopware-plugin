@@ -22,7 +22,7 @@ final class TrackingConfigFactory
             $sourceId,
             $this->bool($raw['autoTrack'] ?? null, true),
             $this->bool($raw['spaTracking'] ?? null, true),
-            $this->bool($raw['identifyEnabled'] ?? null, true),
+            $this->bool($raw['identifyEnabled'] ?? null, false),
         );
     }
 
@@ -72,16 +72,12 @@ final class TrackingConfigFactory
 
     public function normalizeId(mixed $value): ?string
     {
-        if (!is_string($value) && !is_int($value)) {
+        if (!is_string($value)) {
             return null;
         }
 
-        $value = trim((string) $value);
-        if ($value === '' || strlen($value) > 128) {
-            return null;
-        }
-
-        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._~-]*$/', $value) !== 1) {
+        $value = trim($value);
+        if (preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $value) !== 1) {
             return null;
         }
 

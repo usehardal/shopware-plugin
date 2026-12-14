@@ -210,8 +210,8 @@
         return { name: name, dedupeKey: dedupeKey, payload: payload };
     }
 
-    function readConsentCookie(document) {
-        var cookie = document && typeof document.cookie === 'string' ? document.cookie : '';
+    function readConsentCookie(document, name) {
+        var cookie = (document && document.cookie) || '';
         var parts = cookie.split(';');
         var index;
         for (index = 0; index < parts.length; index += 1) {
@@ -220,8 +220,8 @@
             if (eq === -1) {
                 continue;
             }
-            if (piece.slice(0, eq) === COOKIE_NAME) {
-                return decodeURIComponent(piece.slice(eq + 1));
+            if (piece.slice(0, eq) === (name || COOKIE_NAME)) {
+                return piece.slice(eq + 1);
             }
         }
         return null;
@@ -234,9 +234,16 @@
             if (value === true || value === 1 || value === '1') {
                 return 'granted';
             }
-            return 'denied';
+            if (value === false || value === 0 || value === '0') {
+                return 'denied';
+            }
         }
-        return readConsentCookie(document) === '1' ? 'granted' : 'denied';
+        var choice = readConsentCookie(document);
+        if (choice === '1') {
+            return 'granted';
+        }
+        // Shopware removes unchecked entries when saving the visitor's preferences.
+        return choice === '0' || readConsentCookie(document, 'cookie-preference') === '1' ? 'denied' : 'unknown';
     }
 
     function memoryStorage() {
@@ -304,14 +311,11 @@
 
     function createRuntime(options) {
         var window = options.window || {};
-        var ledger = options.ledger || createPurchaseLedger(options.storage || {
-            session: window.sessionStorage,
-            local: window.localStorage
-        });
+        var ledger = options.ledger;
         var queue = [];
         var sent = {};
         var recentActions = {};
-        var consent = null;
+        var consent = 'unknown';
         var consentSent = null;
         var identifyPayload = null;
         var identifySent = false;
@@ -328,16 +332,25 @@
             }
             if (event.name === 'purchase') {
                 var transactionId = event.payload && event.payload.transaction_id;
-                if (!transactionId || ledger.wasSent(transactionId)) {
+                if (consent === 'granted' && !ledger) {
+                    ledger = createPurchaseLedger(options.storage || {
+                        session: readStorage(window, 'sessionStorage'),
+                        local: readStorage(window, 'localStorage')
+                    });
+                }
+                if (!transactionId || (consent === 'granted' && ledger.wasSent(transactionId))) {
                     sent[event.dedupeKey] = true;
                     return;
                 }
                 window.hrd.track(event.name, event.payload);
                 sent[event.dedupeKey] = true;
-                ledger.mark(transactionId);
+                if (consent === 'granted') {
+                    ledger.mark(transactionId);
+                }
                 return;
             }
-            if ((event.name === 'add_shipping_info' || event.name === 'add_payment_info') && !signalAllowed(window, event.dedupeKey, Date.now())) {
+            if ((event.name === 'add_shipping_info' || event.name === 'add_payment_info')
+                && consent === 'granted' && !signalAllowed(window, event.dedupeKey, Date.now())) {
                 sent[event.dedupeKey] = true;
                 return;
             }
@@ -352,6 +365,17 @@
             } catch (error) {
                 return null;
             }
+        }
+
+        function applyConsent() {
+            // Virgo treats every value except "granted" as a denial.
+            if (consent === 'unknown' || consentSent === consent || !isReady()) {
+                return;
+            }
+            if (consentStatus() !== consent) {
+                window.hrd.consent(consent);
+            }
+            consentSent = consent;
         }
 
         function maybeIdentify() {
@@ -390,10 +414,7 @@
                     identifyPayload = null;
                 }
                 consent = state;
-                if (isReady() && consentSent !== state) {
-                    window.hrd.consent(state);
-                    consentSent = state;
-                }
+                applyConsent();
             },
             enqueue: function (event) {
                 if (!event || typeof event.name !== 'string' || !event.payload) {
@@ -412,10 +433,7 @@
                 if (!isReady()) {
                     return false;
                 }
-                if (consent && consentSent !== consent) {
-                    window.hrd.consent(consent);
-                    consentSent = consent;
-                }
+                applyConsent();
                 maybeIdentify();
                 while (queue.length) {
                     dispatch(queue.shift());
@@ -651,6 +669,15 @@
     }
 
     function bindConsent(window, document, runtime, config) {
+        // Shopware's required-only button saves preferences without publishing an update.
+        document.addEventListener('click', function (event) {
+            if (closest(event.target, '.js-cookie-permission-button')) {
+                window.setTimeout(function () {
+                    runtime.setConsent(consentFromUpdate(document));
+                }, 0);
+            }
+        }, true);
+
         var handler = function (event) {
             runtime.setConsent(consentFromUpdate(document, event));
             refreshIdentify(window, runtime, config || {});
@@ -761,11 +788,10 @@
     }
 
     function bindListingRefresh(document, runtime) {
-        if (!document.$emitter || typeof document.$emitter.subscribe !== 'function') {
-            return;
-        }
-        document.$emitter.subscribe('Listing/afterRenderResponse', function () {
-            var node = document.getElementById('hardal-analytics-listing');
+        document.addEventListener('Listing/afterRenderResponse', function (event) {
+            var node = event && event.target && event.target.querySelector
+                ? event.target.querySelector('#hardal-analytics-listing')
+                : document.getElementById('hardal-analytics-listing');
             if (!node) {
                 return;
             }
@@ -778,7 +804,127 @@
             } catch (error) {
                 /* The next full page load sends the list again. */
             }
+        }, true);
+    }
+
+    function bindMarketing(window, document, runtime) {
+        var sequence = 0;
+        function send(name, payload) {
+            sequence += 1;
+            runtime.enqueue({ name: name, payload: payload, dedupeKey: name + ':' + sequence });
+            runtime.flush();
+        }
+
+        function lead(detail) {
+            var id = detail.lead_id || detail.submission_id || 'lead-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+            var payload = { lead_id: String(id) };
+            if (typeof detail.lead_source === 'string' && detail.lead_source) {
+                payload.lead_source = detail.lead_source;
+            }
+            if (typeof detail.value === 'number' && isFinite(detail.value)
+                && typeof detail.currency === 'string' && /^[a-z]{3}$/i.test(detail.currency)) {
+                payload.value = detail.value;
+                payload.currency = detail.currency.toUpperCase();
+            }
+            send('generate_lead', payload);
+        }
+
+        document.addEventListener('hardal_analytics_lead', function (event) {
+            lead(event.detail || {});
         });
+        document.addEventListener('onFormResponse', function (event) {
+            var form = event.target;
+            if (!form || (form.id !== 'cms-form-contact' && !/\/form\/contact\/?(?:[?#]|$)/.test(form.action || ''))) {
+                return;
+            }
+            var response;
+            try {
+                response = JSON.parse(event.detail);
+            } catch (error) {
+                return;
+            }
+            if (Array.isArray(response) && response.length && response.every(function (entry) {
+                return entry && entry.type === 'success';
+            })) {
+                lead({ submission_id: response[0].submission_id, lead_source: 'Shopware' });
+            }
+        }, true);
+
+        var selector = '[data-hardal-promotion-id], [data-promotion-id]';
+        function promotion(name, node) {
+            var payload = {};
+            ['promotion-id', 'promotion-name', 'creative-name', 'creative-slot'].forEach(function (key) {
+                var value = node.getAttribute('data-hardal-' + key) || node.getAttribute('data-' + key);
+                if (value) {
+                    payload[key.replace('-', '_')] = value;
+                }
+            });
+            if (payload.promotion_id) {
+                send(name, payload);
+            }
+        }
+        document.addEventListener('click', function (event) {
+            var node = closest(event.target, selector);
+            if (node) {
+                promotion('select_promotion', node);
+            }
+        }, true);
+        if (window.IntersectionObserver && document.querySelectorAll) {
+            var observer = new window.IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (entry.isIntersecting) {
+                        observer.unobserve(entry.target);
+                        promotion('view_promotion', entry.target);
+                    }
+                });
+            });
+            Array.prototype.forEach.call(document.querySelectorAll(selector), function (node) {
+                observer.observe(node);
+            });
+        }
+    }
+
+    function sensitiveUrl(href, link) {
+        var url = new URL(href);
+        var blocked = !!(url.username || url.password || !link && /\/account\/recover(?:\/|$)/i.test(decodeURIComponent(url.pathname)));
+        function check(value, name) {
+            if (/(?:key|token|hash|password|passwd)$|^(?:id_cart|id_customer|email|reset_token.*|token_.+)$/i.test(name.split('[')[0])) {
+                blocked = true;
+            }
+        }
+        url.searchParams.forEach(check);
+        new URLSearchParams(url.hash.slice(1).split('?').pop()).forEach(check);
+        return blocked;
+    }
+
+    function startTracker(window, document, consent) {
+        try {
+            if (window.location && (sensitiveUrl(window.location.href) || (document.referrer && sensitiveUrl(document.referrer)))) {
+                return false;
+            }
+            var tag = document.getElementById('hardal-analytics-tracker');
+            if (tag && tag.getAttribute && tag.getAttribute('data-src')) {
+                var script = document.createElement('script');
+                script.async = true;
+                script.id = tag.id;
+                script.src = tag.getAttribute('data-src');
+                ['data-tenant-id', 'data-source-id', 'data-auto-track', 'data-spa'].forEach(function (name) {
+                    script.setAttribute(name, tag.getAttribute(name));
+                });
+                if (Array.prototype.some.call(document.querySelectorAll('a[href], area[href]'), function (link) {
+                    return sensitiveUrl(new URL(link.href, window.location.href).href, true);
+                })) {
+                    script.setAttribute('data-auto-track', 'false');
+                }
+                if (consent !== 'unknown') {
+                    script.setAttribute('data-consent', consent);
+                }
+                tag.parentNode.replaceChild(script, tag);
+            }
+            return true;
+        } catch (error) {
+            return false;
+        }
     }
 
     function boot(window, document) {
@@ -788,24 +934,23 @@
         if (window.__hardalAnalyticsStarted) {
             return window.__hardalAnalyticsRuntime;
         }
-        var runtime = createRuntime({
-            window: window,
-            ledger: createPurchaseLedger({
-                session: readStorage(window, 'sessionStorage'),
-                local: readStorage(window, 'localStorage')
-            })
-        });
+        var consent = consentFromUpdate(document);
+        if (!startTracker(window, document, consent)) {
+            return null;
+        }
+        var runtime = createRuntime({ window: window });
         var config = readRuntimeConfig(document);
         window.__hardalAnalyticsStarted = true;
         window.__hardalAnalyticsRuntime = runtime;
         runtime.setIdentifyEnabled(config.identifyEnabled);
-        runtime.setConsent(readConsentCookie(document) === '1' ? 'granted' : 'denied');
+        runtime.setConsent(consent);
         readPageEvents(document).forEach(function (event) {
             runtime.enqueue(event);
         });
         bindAddToCart(document, runtime);
         bindConsent(window, document, runtime, config);
         bindListingRefresh(document, runtime);
+        bindMarketing(window, document, runtime);
         if (config.identifyEnabled && runtime.currentConsent() === 'granted') {
             refreshIdentify(window, runtime, config);
         }

@@ -1,39 +1,41 @@
 <?php
 
 namespace PHPUnit\Framework {
-    abstract class TestCase
-    {
-        protected function setUp(): void {}
+    if (!class_exists(TestCase::class)) {
+        abstract class TestCase
+        {
+            protected function setUp(): void {}
 
-        public static function assertSame(mixed $expected, mixed $actual, string $message = ''): void {}
+            public static function assertSame(mixed $expected, mixed $actual, string $message = ''): void {}
 
-        public static function assertNotNull(mixed $actual, string $message = ''): void {}
+            public static function assertNotNull(mixed $actual, string $message = ''): void {}
 
-        public static function assertNull(mixed $actual, string $message = ''): void {}
+            public static function assertNull(mixed $actual, string $message = ''): void {}
 
-        public static function assertTrue(mixed $condition, string $message = ''): void {}
+            public static function assertTrue(mixed $condition, string $message = ''): void {}
 
-        public static function assertFalse(mixed $condition, string $message = ''): void {}
+            public static function assertFalse(mixed $condition, string $message = ''): void {}
 
-        public static function assertEqualsWithDelta(mixed $expected, mixed $actual, float $delta, string $message = ''): void {}
+            public static function assertEqualsWithDelta(mixed $expected, mixed $actual, float $delta, string $message = ''): void {}
 
-        public static function assertStringContainsString(string $needle, string $haystack, string $message = ''): void {}
+            public static function assertStringContainsString(string $needle, string $haystack, string $message = ''): void {}
 
-        public static function assertStringNotContainsString(string $needle, string $haystack, string $message = ''): void {}
+            public static function assertStringNotContainsString(string $needle, string $haystack, string $message = ''): void {}
 
-        public static function assertContains(mixed $needle, iterable $haystack, string $message = ''): void {}
+            public static function assertContains(mixed $needle, iterable $haystack, string $message = ''): void {}
 
-        public static function assertNotContains(mixed $needle, iterable $haystack, string $message = ''): void {}
+            public static function assertNotContains(mixed $needle, iterable $haystack, string $message = ''): void {}
 
-        public static function assertCount(int $expected, \Countable|iterable $haystack, string $message = ''): void {}
+            public static function assertCount(int $expected, \Countable|iterable $haystack, string $message = ''): void {}
 
-        public static function assertArrayNotHasKey(int|string $key, array $array, string $message = ''): void {}
+            public static function assertArrayNotHasKey(int|string $key, array $array, string $message = ''): void {}
 
-        public static function assertGreaterThan(mixed $expected, mixed $actual, string $message = ''): void {}
+            public static function assertGreaterThan(mixed $expected, mixed $actual, string $message = ''): void {}
 
-        public static function assertDirectoryDoesNotExist(string $directory, string $message = ''): void {}
+            public static function assertDirectoryDoesNotExist(string $directory, string $message = ''): void {}
 
-        public static function fail(string $message = ''): never {}
+            public static function fail(string $message = ''): never {}
+        }
     }
 }
 
@@ -48,19 +50,21 @@ namespace Doctrine\DBAL {
 namespace Symfony\Component\HttpFoundation {
     class ParameterBag
     {
+        /** @var array<string, mixed> */
+        private array $values = [];
+
         /** @return array<string, mixed> */
-        public function all(): array { return []; }
+        public function all(): array { return $this->values; }
 
-        public function get(string $key, mixed $default = null): mixed { return $default; }
+        public function get(string $key, mixed $default = null): mixed { return $this->values[$key] ?? $default; }
 
-        public function set(string $key, mixed $value): void {}
+        public function set(string $key, mixed $value): void { $this->values[$key] = $value; }
 
-        public function has(string $key): bool { return false; }
+        public function has(string $key): bool { return isset($this->values[$key]); }
     }
 
     class InputBag extends ParameterBag
     {
-        public function get(string $key, mixed $default = null): mixed { return $default; }
     }
 
     class HeaderBag
@@ -94,6 +98,8 @@ namespace Symfony\Component\HttpFoundation {
             $this->query = new InputBag();
         }
 
+        public function getPathInfo(): string { return '/'; }
+
         public function hasSession(): bool { return false; }
 
         public function getSession(): Session { return new Session(); }
@@ -122,6 +128,14 @@ namespace Symfony\Component\HttpFoundation {
     {
         /** @param array<string, mixed>|null $data */
         public function __construct(?array $data = null, int $status = 200) {}
+    }
+}
+
+namespace Symfony\Component\HttpKernel\Event {
+    class ResponseEvent
+    {
+        public function getRequest(): \Symfony\Component\HttpFoundation\Request { return new \Symfony\Component\HttpFoundation\Request(); }
+        public function getResponse(): \Symfony\Component\HttpFoundation\Response { return new \Symfony\Component\HttpFoundation\Response(); }
     }
 }
 
@@ -166,6 +180,24 @@ namespace Symfony\Component\EventDispatcher {
 }
 
 namespace Symfony\Component\DependencyInjection {
+    class Reference
+    {
+        public function __construct(string $id) {}
+    }
+
+    class Definition
+    {
+        public function addArgument(mixed $argument): static { return $this; }
+        /** @param array<string, string> $attributes */
+        public function addTag(string $name, array $attributes): static { return $this; }
+    }
+
+    class ContainerBuilder extends Container
+    {
+        public function removeDefinition(string $id): void {}
+        public function register(string $id, string $class): Definition { return new Definition(); }
+    }
+
     class Container
     {
         public function has(string $id): bool { return false; }
@@ -207,6 +239,8 @@ namespace Shopware\Core\Framework {
         {
             $this->container = new \Symfony\Component\DependencyInjection\Container();
         }
+
+        public function build(\Symfony\Component\DependencyInjection\ContainerBuilder $container): void {}
 
         public function install(\Shopware\Core\Framework\Plugin\Context\InstallContext $context): void {}
 
@@ -608,4 +642,48 @@ namespace Shopware\Storefront\Framework\Cookie {
 
 namespace Shopware\Storefront\Controller {
     abstract class StorefrontController extends \Symfony\Bundle\FrameworkBundle\Controller\AbstractController {}
+}
+
+namespace Shopware\Core\Content\Cookie\Struct {
+    class CookieEntry
+    {
+        public ?string $name;
+        public ?string $description;
+        public ?string $value;
+        public ?int $expiration;
+
+        public function __construct(public string $cookie) {}
+    }
+
+    class CookieEntryCollection
+    {
+        /** @param list<CookieEntry> $entries */
+        public function __construct(array $entries) {}
+        public function add(CookieEntry $entry): void {}
+    }
+
+    class CookieGroup
+    {
+        public function __construct(string $technicalName) {}
+        public function getEntries(): ?CookieEntryCollection { return null; }
+        public function setEntries(?CookieEntryCollection $entries): void {}
+    }
+
+    class CookieGroupCollection
+    {
+        public function get(string $key): ?CookieGroup { return null; }
+        public function add(CookieGroup $group): void {}
+    }
+}
+
+namespace Shopware\Core\Content\Cookie\Event {
+    class CookieGroupCollectEvent
+    {
+        public \Shopware\Core\Content\Cookie\Struct\CookieGroupCollection $cookieGroupCollection;
+
+        public function getSalesChannelContext(): \Shopware\Core\System\SalesChannel\SalesChannelContext
+        {
+            return new \Shopware\Core\System\SalesChannel\SalesChannelContext();
+        }
+    }
 }

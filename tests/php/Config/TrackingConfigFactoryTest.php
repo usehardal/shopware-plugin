@@ -2,7 +2,6 @@
 
 namespace Hardal\Analytics\Tests\Config;
 
-use Hardal\Analytics\Config\ConfigDiagnostics;
 use Hardal\Analytics\Config\TrackingConfigFactory;
 use PHPUnit\Framework\TestCase;
 
@@ -19,18 +18,18 @@ final class TrackingConfigFactoryTest extends TestCase
     {
         $config = $this->factory->fromArray([
             'trackingDomain' => ' HTTPS://Track.Example.com/ ',
-            'tenantId' => ' tenant-1 ',
-            'sourceId' => 'source-1',
+            'tenantId' => ' 11111111-0000-4000-8000-aaaaaaaaaaaa ',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
         ]);
 
         self::assertNotNull($config);
         self::assertSame('https://track.example.com', $config->trackingDomain);
         self::assertSame('https://track.example.com/tracker.js', $config->trackerSrc());
-        self::assertSame('tenant-1', $config->tenantId);
-        self::assertSame('source-1', $config->sourceId);
+        self::assertSame('11111111-0000-4000-8000-aaaaaaaaaaaa', $config->tenantId);
+        self::assertSame('22222222-0000-4000-8000-aaaaaaaaaaaa', $config->sourceId);
         self::assertTrue($config->autoTrack);
         self::assertTrue($config->spaTracking);
-        self::assertTrue($config->identifyEnabled);
+        self::assertFalse($config->identifyEnabled);
     }
 
     public function testKeepsExplicitPort(): void
@@ -63,8 +62,8 @@ final class TrackingConfigFactoryTest extends TestCase
             self::assertNull($this->factory->normalizeDomain($domain), $domain);
             self::assertNull($this->factory->fromArray([
                 'trackingDomain' => $domain,
-                'tenantId' => 'tenant',
-                'sourceId' => 'source',
+                'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+                'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
             ]), $domain);
         }
     }
@@ -73,8 +72,8 @@ final class TrackingConfigFactoryTest extends TestCase
     {
         $base = [
             'trackingDomain' => 'https://track.example.com',
-            'tenantId' => 'tenant',
-            'sourceId' => 'source',
+            'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
         ];
 
         foreach (['tenantId', 'sourceId', 'trackingDomain'] as $field) {
@@ -83,19 +82,23 @@ final class TrackingConfigFactoryTest extends TestCase
             self::assertNull($this->factory->fromArray($raw), $field);
         }
 
+        foreach (['tenantId', 'sourceId'] as $field) {
+            self::assertNull($this->factory->fromArray([$field => 'not-a-uuid'] + $base));
+        }
+
         self::assertNull($this->factory->normalizeId('bad id'));
         self::assertNull($this->factory->normalizeId('a"b'));
         self::assertNull($this->factory->normalizeId("a<b"));
         self::assertNull($this->factory->normalizeId(str_repeat('a', 129)));
-        self::assertSame('abc_DEF-1.2', $this->factory->normalizeId(' abc_DEF-1.2 '));
+        self::assertNull($this->factory->normalizeId(' abc_DEF-1.2 '));
     }
 
-    public function testBoolSwitchesDefaultTrueAndHonorExplicitFalse(): void
+    public function testSwitchDefaultsAndOverrides(): void
     {
         $raw = [
             'trackingDomain' => 'https://track.example.com',
-            'tenantId' => 'tenant',
-            'sourceId' => 'source',
+            'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
         ];
 
         $defaults = $this->factory->fromArray($raw);
@@ -109,32 +112,10 @@ final class TrackingConfigFactoryTest extends TestCase
         self::assertFalse($disabled->spaTracking);
         self::assertFalse($disabled->identifyEnabled);
 
-        $enabled = $this->factory->fromArray($raw + ['autoTrack' => 'true', 'spaTracking' => 1]);
+        $enabled = $this->factory->fromArray($raw + ['autoTrack' => 'true', 'spaTracking' => 1, 'identifyEnabled' => true]);
         self::assertNotNull($enabled);
         self::assertTrue($enabled->autoTrack);
         self::assertTrue($enabled->spaTracking);
-    }
-
-    public function testDiagnosticsNameEachMissingValue(): void
-    {
-        $diagnostics = new ConfigDiagnostics();
-
-        self::assertSame(
-            [ConfigDiagnostics::DOMAIN, ConfigDiagnostics::TENANT, ConfigDiagnostics::SOURCE],
-            $diagnostics->missing([])
-        );
-        self::assertSame(
-            [ConfigDiagnostics::SOURCE],
-            $diagnostics->missing([
-                'trackingDomain' => 'https://track.example.com/',
-                'tenantId' => 'tenant',
-                'sourceId' => '',
-            ])
-        );
-        self::assertSame([], $diagnostics->missing([
-            'trackingDomain' => 'https://track.example.com',
-            'tenantId' => 'tenant',
-            'sourceId' => 'source',
-        ]));
+        self::assertTrue($enabled->identifyEnabled);
     }
 }

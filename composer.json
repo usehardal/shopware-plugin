@@ -1,6 +1,6 @@
 {
     "name": "hardal/shopware-analytics",
-    "description": "Hardal Analytics for Shopware 6: tracker, cookie consent, and view_item, add_to_cart, begin_checkout, and purchase events.",
+    "description": "Hardal Analytics for Shopware 6: cookie consent, ecommerce, account and lead events.",
     "type": "shopware-platform-plugin",
     "license": "MIT",
     "version": "1.0.0",
@@ -29,8 +29,8 @@
             "en-GB": "Hardal Analytics"
         },
         "description": {
-            "de-DE": "Bindet den Hardal Tracker ein, respektiert den Cookie-Consent-Manager und sendet view_item, add_to_cart, begin_checkout und purchase.",
-            "en-GB": "Installs the Hardal tracker, respects Shopware cookie consent, and sends view_item, add_to_cart, begin_checkout and purchase."
+            "de-DE": "Bindet den Hardal Tracker ein, respektiert den Cookie-Consent-Manager und sendet E-Commerce-, Konto- und Lead-Ereignisse.",
+            "en-GB": "Installs the Hardal tracker, respects Shopware cookie consent, and sends ecommerce, account and lead events."
         }
     }
 }

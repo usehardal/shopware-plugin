@@ -2,11 +2,41 @@
 
 namespace Hardal\Analytics\Cookie;
 
+use Hardal\Analytics\Config\SalesChannelConfigResolver;
+use Shopware\Core\Content\Cookie\Event\CookieGroupCollectEvent;
+use Shopware\Core\Content\Cookie\Struct\CookieEntry;
+use Shopware\Core\Content\Cookie\Struct\CookieEntryCollection;
+use Shopware\Core\Content\Cookie\Struct\CookieGroup;
+
 final class HardalCookieRegistrar
 {
     public const COOKIE_NAME = 'hardal-analytics';
 
     public const GROUP_SNIPPET = 'cookie.groupStatistical';
+
+    public function __construct(private readonly SalesChannelConfigResolver $resolver)
+    {
+    }
+
+    public function collect(CookieGroupCollectEvent $event): void
+    {
+        if ($this->resolver->resolve($event->getSalesChannelContext()->getSalesChannelId()) === null) {
+            return;
+        }
+
+        $groups = $event->cookieGroupCollection;
+        $group = $groups->get(self::GROUP_SNIPPET) ?? new CookieGroup(self::GROUP_SNIPPET);
+        $entries = $group->getEntries() ?? new CookieEntryCollection([]);
+        $definition = self::entry();
+        $entry = new CookieEntry(self::COOKIE_NAME);
+        $entry->name = $definition['snippet_name'];
+        $entry->description = $definition['snippet_description'];
+        $entry->value = $definition['value'];
+        $entry->expiration = (int) $definition['expiration'];
+        $entries->add($entry);
+        $group->setEntries($entries);
+        $groups->add($group);
+    }
 
     /**
      * @param array<int|string, mixed> $groups

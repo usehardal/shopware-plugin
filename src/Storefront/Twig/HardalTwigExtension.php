@@ -3,7 +3,7 @@
 namespace Hardal\Analytics\Storefront\Twig;
 
 use Hardal\Analytics\Config\SalesChannelConfigResolver;
-use Hardal\Analytics\Cookie\HardalCookieRegistrar;
+use Hardal\Analytics\Config\TrackingConfig;
 use Hardal\Analytics\Ecommerce\AuthEventQueue;
 use Hardal\Analytics\Ecommerce\EventPayloadFactory;
 use Hardal\Analytics\Ecommerce\ShopwareLineMapper;
@@ -43,19 +43,14 @@ final class HardalTwigExtension extends AbstractExtension
 
     public function renderMarkup(string $helperSrc, string $identifyUrl = ''): string
     {
-        $request = $this->requestStack->getCurrentRequest();
+        $config = null;
+        $request = $this->activeRequest($config);
         if ($request === null) {
             return '';
         }
 
-        $storefront = StorefrontRequest::isStorefront($request->attributes->all());
-        $salesChannelId = $request->attributes->get('sw-sales-channel-id');
-        $config = null;
-        if ($storefront && is_string($salesChannelId) && $salesChannelId !== '') {
-            $config = $this->resolver->resolve($salesChannelId);
-        }
-
         $events = $this->authEvents($request);
+        $private = $events !== [];
         foreach (HardalRequest::pageEventKeys() as $key) {
             if ($key === HardalRequest::AUTH_EVENTS) {
                 continue;
@@ -63,12 +58,23 @@ final class HardalTwigExtension extends AbstractExtension
             $event = $request->attributes->get($key);
             if (is_array($event) && isset($event['name'], $event['payload'])) {
                 $events[] = $event;
+                if (in_array($key, [
+                    HardalRequest::VIEW_CART,
+                    HardalRequest::BEGIN_CHECKOUT,
+                    HardalRequest::ADD_SHIPPING_INFO,
+                    HardalRequest::ADD_PAYMENT_INFO,
+                    HardalRequest::PURCHASE,
+                ], true)) {
+                    $private = true;
+                }
             }
         }
 
-        $consent = $request->cookies->get(HardalCookieRegistrar::COOKIE_NAME) === '1' ? 'granted' : 'denied';
+        if ($private) {
+            $request->attributes->set(HardalRequest::PRIVATE_MARKUP, true);
+        }
 
-        return $this->renderer->render($config, $consent, $events, $helperSrc, $storefront, $identifyUrl);
+        return $this->renderer->render($config, $events, $helperSrc, true, $identifyUrl);
     }
 
     public function productJson(mixed $product): string
@@ -195,15 +201,24 @@ final class HardalTwigExtension extends AbstractExtension
         return $data;
     }
 
-    private function activeRequest(): ?Request
+    private function isSensitive(Request $request): bool
+    {
+        return StorefrontRequest::isSensitive(
+            (string) $request->attributes->get('_route'),
+            $request->getPathInfo(),
+            $request->query->all()
+        );
+    }
+
+    private function activeRequest(?TrackingConfig &$config = null): ?Request
     {
         $request = $this->requestStack->getCurrentRequest();
-        if ($request === null || !StorefrontRequest::isStorefront($request->attributes->all())) {
+        if ($request === null || $this->isSensitive($request) || !StorefrontRequest::isStorefront($request->attributes->all())) {
             return null;
         }
 
         $salesChannelId = $request->attributes->get('sw-sales-channel-id');
-        if (!is_string($salesChannelId) || $salesChannelId === '' || $this->resolver->resolve($salesChannelId) === null) {
+        if (!is_string($salesChannelId) || $salesChannelId === '' || ($config = $this->resolver->resolve($salesChannelId)) === null) {
             return null;
         }
 

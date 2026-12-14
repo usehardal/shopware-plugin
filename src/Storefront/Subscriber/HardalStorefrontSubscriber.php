@@ -25,6 +25,7 @@ use Shopware\Storefront\Page\Checkout\Finish\CheckoutFinishPageLoadedEvent;
 use Shopware\Storefront\Page\Product\ProductPageLoadedEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Throwable;
 
@@ -54,6 +55,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
     public static function getSubscribedEvents(): array
     {
         return [
+            'kernel.response' => ['protectPrivateMarkup', -1000],
             ProductPageLoadedEvent::class => 'onProductPage',
             ProductListingResultEvent::class => 'onListing',
             CheckoutCartPageLoadedEvent::class => 'onCart',
@@ -62,6 +64,13 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             CustomerRegisterEvent::class => 'onRegister',
             CustomerLoginEvent::class => 'onLogin',
         ];
+    }
+
+    public function protectPrivateMarkup(ResponseEvent $event): void
+    {
+        if ($event->getRequest()->attributes->get(HardalRequest::PRIVATE_MARKUP) === true) {
+            $event->getResponse()->headers->set('Cache-Control', 'private, no-store');
+        }
     }
 
     public function onProductPage(ProductPageLoadedEvent $event): void
@@ -232,7 +241,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
                 'customFields' => $this->purchases->mark($order->getCustomFields()),
             ]], $context->getContext());
         } catch (Throwable) {
-            // The browser guard still suppresses a reload in this browser.
+            // A browser guard is available only with consent.
         }
     }
 

@@ -168,6 +168,7 @@ test('purchase reload is deduped across sessionStorage, localStorage and the ord
     assert.equal(storage.local.getItem('hardal-analytics:order-guard:10001'), '10001');
 
     const reloaded = hardal.createRuntime({ window, ledger: hardal.createPurchaseLedger(storage) });
+    reloaded.setConsent('granted');
     reloaded.enqueue(purchase);
     reloaded.flush();
     assert.equal(recorder.calls.filter((call) => call[1] === 'purchase').length, 1);
@@ -178,6 +179,7 @@ test('purchase reload is deduped across sessionStorage, localStorage and the ord
         window,
         ledger: hardal.createPurchaseLedger(guardOnly)
     });
+    guarded.setConsent('granted');
     guarded.enqueue(hardal.commercePayload('purchase', {
         currency: 'EUR',
         transaction_id: '10002',
@@ -216,11 +218,47 @@ test('cookie consent starts from the cookie and follows COOKIE_CONFIGURATION_UPD
     };
 
     hardal.boot(window, document);
-    assert.equal(recorder.calls[0][1], 'denied');
+    assert.equal(window.__hardalAnalyticsRuntime.currentConsent(), 'unknown');
+    assert.deepEqual(recorder.calls, []);
 
     handlers[hardal.COOKIE_CONFIGURATION_UPDATE]({ detail: { 'hardal-analytics': true } });
     handlers[hardal.COOKIE_CONFIGURATION_UPDATE]({ detail: { 'hardal-analytics': false } });
-    assert.deepEqual(recorder.calls.map((call) => call[1]), ['denied', 'granted', 'denied']);
+    assert.deepEqual(recorder.calls.map((call) => call[1]), ['granted', 'denied']);
+});
+
+test('Only technically required denies consent without reload or Hardal storage writes', async () => {
+    const captures = [];
+    const writes = [];
+    const storage = {
+        getItem() { return null; },
+        setItem(key) { writes.push(key); },
+        removeItem(key) { writes.push(key); }
+    };
+    const { hrd, calls } = hrdRecorder();
+    let cookie = '';
+    const document = {
+        get cookie() { return cookie; },
+        set cookie(value) { writes.push(value); },
+        getElementById() { return null; },
+        $emitter: { subscribe() {} },
+        addEventListener(name, handler, capture) {
+            if (name === 'click' && capture) captures.push(handler);
+        }
+    };
+    const runtime = hardal.boot({ hrd, setTimeout, localStorage: storage, sessionStorage: storage }, document);
+    assert.equal(runtime.currentConsent(), 'unknown');
+
+    const button = {
+        matches: selector => selector === '.js-cookie-permission-button',
+        onclick() { cookie = 'cookie-preference=1'; }
+    };
+    captures.forEach(handler => handler({ target: button }));
+    button.onclick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    assert.equal(runtime.currentConsent(), 'denied');
+    assert.deepEqual(calls.map(call => call[1]), ['denied']);
+    assert.deepEqual(writes, []);
 });
 
 test('a stored statistics cookie grants consent before the page event is sent', () => {
@@ -618,7 +656,7 @@ for (const status of [200, 204]) {
         assert.equal(fetched, '/hardal/identify');
         window.hrd = hrd;
         load();
-        const expected = [['consent', 'granted']];
+        const expected = [];
         if (status === 200) expected.push(['identify', 'customer-1']);
         expected.push(...events.map((event) => ['track', event.name, event.payload]));
         assert.deepEqual(calls, expected);
@@ -637,8 +675,7 @@ test('listing refresh suppresses repeated markup and sends changed impressions w
     let listing = initial;
     hardal.boot({ hrd }, {
         cookie: '',
-        addEventListener() {},
-        $emitter: { subscribe(name, callback) { handlers[name] = callback; } },
+        addEventListener(name, callback, capture) { if (capture) handlers[name] = callback; },
         getElementById(id) {
             if (id === 'hardal-analytics-page-events' || id === 'hardal-analytics-listing') {
                 return { textContent: JSON.stringify({ events: [listing] }) };
@@ -646,7 +683,12 @@ test('listing refresh suppresses repeated markup and sends changed impressions w
             return null;
         }
     });
-    const refresh = handlers['Listing/afterRenderResponse'];
+    const refresh = () => handlers['Listing/afterRenderResponse']({
+        target: { querySelector(selector) {
+            assert.equal(selector, '#hardal-analytics-listing');
+            return { textContent: JSON.stringify({ events: [listing] }) };
+        } }
+    });
     refresh();
     const nextPage = impression('clothing', cap);
     listing = nextPage;
@@ -659,4 +701,120 @@ test('listing refresh suppresses repeated markup and sends changed impressions w
         ['track', 'view_item_list', nextPage.payload],
         ['track', 'view_item_list', listing.payload]
     ]);
+});
+
+for (const choice of ['unknown', 'denied', 'granted']) {
+    test('mounted storefront storage and events with ' + choice + ' consent', () => {
+        const writes = [];
+        const handlers = {};
+        const { hrd, calls } = hrdRecorder();
+        hrd.consentStatus = () => ({ data: { consent: choice } });
+        hrd.identify = () => assert.fail('identify disabled');
+        const store = (type) => ({
+            getItem() { return null; },
+            setItem(key) { writes.push([type, key]); },
+            removeItem(key) { writes.push([type, key]); }
+        });
+        const events = [
+            { name: 'view_item', payload: {} },
+            { name: 'begin_checkout', payload: { currency: 'EUR', items: [tee], value: 100 } },
+            { name: 'purchase', payload: { transaction_id: '42' } }
+        ];
+        const data = JSON.stringify({ currency: 'EUR', item: tee, item_list_id: 'sale', item_list_name: 'Sale' });
+        const banner = { matches: (s) => s.includes('promotion-id'), getAttribute: (key) => key === 'data-hardal-promotion-id' ? 'hero' : null };
+        let intersect;
+        const runtime = hardal.boot({
+            hrd, sessionStorage: store('session'), localStorage: store('local'),
+            IntersectionObserver: class {
+                constructor(callback) { intersect = callback; }
+                observe() {}
+                unobserve() {}
+            }
+        }, {
+            get cookie() { return choice === 'unknown' ? '' : choice === 'denied' ? 'cookie-preference=1' : 'hardal-analytics=1'; },
+            set cookie(value) { writes.push(['cookie', value]); },
+            getElementById(id) { return id.endsWith('page-events') ? { textContent: JSON.stringify({ events }) } : null; },
+            querySelectorAll(selector) { return selector.includes('promotion-id') ? [banner] : []; },
+            addEventListener(name, callback) { (handlers[name] ||= []).push(callback); }
+        });
+        const emit = (name, event) => (handlers[name] || []).forEach(fn => fn(event));
+        emit('click', { target: { matches: s => s === 'a' || s === '.product-box', querySelector: () => ({ getAttribute: () => data }) } });
+        emit('submit', { target: { hasAttribute: () => true, getAttribute: () => data } });
+        for (const name of ['shippingMethodId', 'paymentMethodId']) emit('change', { target: { name, value: 'test' } });
+        emit('click', { target: banner });
+        emit('hardal_analytics_lead', { detail: { lead_id: '123', email: 'private' } });
+        if (choice !== 'granted') assert.deepEqual(writes, []);
+        else {
+            assert.equal(writes.filter(([type]) => type === 'local').length, 2);
+            assert.equal(writes.filter(([type]) => type === 'session').length, 4);
+        }
+        assert.equal(runtime.currentConsent(), choice);
+        assert.ok(!calls.some(([method]) => method === 'consent'));
+        intersect([{ target: banner, isIntersecting: true }]);
+        assert.deepEqual(calls.map(call => call[1]), ['view_item', 'begin_checkout', 'purchase', 'select_item',
+            'add_to_cart', 'add_shipping_info', 'add_payment_info', 'select_promotion', 'generate_lead', 'view_promotion']);
+        assert.deepEqual(calls[8][2], { lead_id: '123' });
+        const target = { id: 'cms-form-contact' };
+        emit('onFormResponse', { target, detail: '[{"type":"danger"}]' });
+        assert.equal(calls.length, 10);
+        emit('onFormResponse', { target, detail: '[{"type":"success"}]' });
+        assert.equal(calls[10][1], 'generate_lead');
+        assert.ok(calls[10][2].lead_id);
+        emit('onFormResponse', {
+            target: { action: 'https://shop.example/en/form/contact' },
+            detail: '[{"type":"success","submission_id":42}]'
+        });
+        assert.deepEqual(calls[11], ['track', 'generate_lead', { lead_id: '42', lead_source: 'Shopware' }]);
+        if (choice !== 'granted') assert.deepEqual(writes, []);
+    });
+}
+
+test('credential URLs and referrers prevent startup', () => {
+    for (const suffix of ['/account/recover/password', '?secure_key=x', '?hash=x', '#route?access_token=x', '?EMAIL=x']) {
+        const url = 'https://shop.example' + suffix;
+        assert.equal(hardal.boot({ location: { href: url } }, {}), null);
+        assert.equal(hardal.boot({ location: { href: 'https://shop.example' } }, { referrer: url }), null);
+    }
+});
+
+test('tracker starts with the stored choice and preserves automatic events on safe pages', () => {
+    for (const [link, cookie, expected] of [
+        ['https://other.example/offer', '', 'unknown'],
+        ['https://other.example/?key=x', '', 'unknown'],
+        ['https://other.example/offer', 'hardal-analytics=1', 'granted'],
+        ['https://other.example/offer', 'cookie-preference=1', 'denied']
+    ]) {
+        const attrs = {
+            'data-src': 'https://track.example/tracker.js',
+            'data-auto-track': 'true', 'data-spa': 'true',
+            'data-source-id': 'source', 'data-tenant-id': 'tenant'
+        };
+        const output = {};
+        let loaded;
+        const tag = {
+            id: 'hardal-analytics-tracker',
+            getAttribute: key => attrs[key],
+            parentNode: { replaceChild(script) { loaded = script; } }
+        };
+        const { hrd, calls } = hrdRecorder();
+        hrd.consentStatus = () => ({ data: { consent: output['data-consent'] || 'unknown' } });
+        hardal.boot({ hrd, location: { href: 'https://shop.example/' } }, {
+            cookie,
+            getElementById: id => id === tag.id ? tag : null,
+            createElement: () => ({ setAttribute(key, value) { output[key] = value; } }),
+            querySelectorAll: () => [{ href: link }],
+            addEventListener() {}
+        });
+        assert.equal(loaded.src, attrs['data-src']);
+        assert.equal(output['data-auto-track'], link.includes('?') ? 'false' : 'true');
+        assert.equal(output['data-spa'], 'true');
+        assert.equal(output['data-tenant-id'], 'tenant');
+        assert.equal(output['data-source-id'], 'source');
+        if (expected === 'unknown') {
+            assert.ok(!('data-consent' in output));
+        } else {
+            assert.equal(output['data-consent'], expected);
+        }
+        assert.deepEqual(calls, []);
+    }
 });

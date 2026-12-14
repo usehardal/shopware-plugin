@@ -5,14 +5,31 @@ namespace Hardal\Analytics;
 use Doctrine\DBAL\Connection;
 use Hardal\Analytics\Config\ConfigUninstaller;
 use Hardal\Analytics\Config\DbalConfigDeletion;
+use Hardal\Analytics\Config\SalesChannelConfigResolver;
+use Hardal\Analytics\Cookie\HardalCookieRegistrar;
 use Hardal\Analytics\Ecommerce\OrderTrackingCustomFieldInstaller;
+use Hardal\Analytics\Storefront\Cookie\HardalCookieProvider;
+use Shopware\Core\Content\Cookie\Event\CookieGroupCollectEvent;
 use Shopware\Core\Framework\Plugin;
 use Shopware\Core\Framework\Plugin\Context\ActivateContext;
 use Shopware\Core\Framework\Plugin\Context\InstallContext;
 use Shopware\Core\Framework\Plugin\Context\UninstallContext;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 
 class HardalAnalytics extends Plugin
 {
+    public function build(ContainerBuilder $container): void
+    {
+        parent::build($container);
+        if (class_exists(CookieGroupCollectEvent::class)) {
+            $container->removeDefinition(HardalCookieProvider::class);
+            $container->register(HardalCookieRegistrar::class, HardalCookieRegistrar::class)
+                ->addArgument(new Reference(SalesChannelConfigResolver::class))
+                ->addTag('kernel.event_listener', ['event' => CookieGroupCollectEvent::class, 'method' => 'collect']);
+        }
+    }
+
     public function install(InstallContext $installContext): void
     {
         parent::install($installContext);

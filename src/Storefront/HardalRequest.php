@@ -4,6 +4,8 @@ namespace Hardal\Analytics\Storefront;
 
 final class HardalRequest
 {
+    public const PRIVATE_MARKUP = 'hardal_analytics.private_markup';
+
     public const SEARCH = 'hardal_analytics.search';
 
     public const VIEW_ITEM_LIST = 'hardal_analytics.view_item_list';

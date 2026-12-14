@@ -12,7 +12,6 @@ final class TrackerMarkupRenderer
      */
     public function render(
         ?TrackingConfig $config,
-        string $initialConsent,
         array $events,
         string $helperSrc,
         bool $storefront,
@@ -22,13 +21,11 @@ final class TrackerMarkupRenderer
             return '';
         }
 
-        $consent = $initialConsent === 'granted' ? 'granted' : 'denied';
-        $html = '<script async src="' . $this->escape($config->trackerSrc()) . '"'
+        $html = '<script type="application/json" data-src="' . $this->escape($config->trackerSrc()) . '"'
             . ' data-tenant-id="' . $this->escape($config->tenantId) . '"'
             . ' data-source-id="' . $this->escape($config->sourceId) . '"'
             . ' data-auto-track="' . ($config->autoTrack ? 'true' : 'false') . '"'
             . ' data-spa="' . ($config->spaTracking ? 'true' : 'false') . '"'
-            . ' data-consent="' . $consent . '"'
             . ' id="hardal-analytics-tracker"></script>';
 
         $encodedEvents = $this->encodeEvents($events);

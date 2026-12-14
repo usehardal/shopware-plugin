@@ -11,7 +11,7 @@
             <label lang="de-DE">Tracking-Domain</label>
             <placeholder>https://track.example.com</placeholder>
             <placeholder lang="de-DE">https://track.example.com</placeholder>
-            <helpText>Required. Tracking domain is missing or invalid. Use an HTTPS origin with no path, for example https://track.example.com. A trailing slash is removed. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
+            <helpText>Required. Use an HTTPS origin with no path, for example https://track.example.com. A trailing slash is removed. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
             <helpText lang="de-DE">Pflichtfeld. Nur eine HTTPS-Basis-URL ohne Pfad, zum Beispiel https://track.example.com. Ein abschließender Schrägstrich wird entfernt. Solange Tracking-Domain, Mandanten-ID und Quellen-ID nicht gültig sind, gibt das Plugin im Storefront nichts aus.</helpText>
             <required>true</required>
         </input-field>
@@ -20,7 +20,7 @@
             <name>tenantId</name>
             <label>Tenant ID</label>
             <label lang="de-DE">Mandanten-ID</label>
-            <helpText>Required. Tenant ID is required. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
+            <helpText>Required. Enter the tenant UUID. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
             <helpText lang="de-DE">Pflichtfeld. Ohne Mandanten-ID wird der Tracker nicht ausgegeben.</helpText>
             <required>true</required>
         </input-field>
@@ -29,7 +29,7 @@
             <name>sourceId</name>
             <label>Source ID</label>
             <label lang="de-DE">Quellen-ID</label>
-            <helpText>Required. Source ID is required. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
+            <helpText>Required. Enter the source UUID. Nothing is output on the Storefront until Tracking domain, Tenant ID and Source ID are valid.</helpText>
             <helpText lang="de-DE">Pflichtfeld. Ohne Quellen-ID wird der Tracker nicht ausgegeben.</helpText>
             <required>true</required>
         </input-field>
@@ -56,9 +56,9 @@
             <name>identifyEnabled</name>
             <label>Identify logged-in customers</label>
             <label lang="de-DE">Angemeldete Kunden identifizieren</label>
-            <helpText>Default on. After statistics consent is granted, signed-in customers are sent with hrd.identify. The customer profile is loaded from an uncached request and is never written into anonymous HTML.</helpText>
-            <helpText lang="de-DE">Standardmäßig an. Nach erteilter Statistik-Einwilligung wird ein angemeldeter Kunde mit hrd.identify gesendet. Das Profil kommt aus einer nicht gecachten Anfrage und steht nie im anonymen HTML.</helpText>
-            <defaultValue>true</defaultValue>
+            <helpText>Default off. After statistics consent is granted, signed-in customers are sent with hrd.identify. The customer profile is loaded from an uncached request and is never written into anonymous HTML.</helpText>
+            <helpText lang="de-DE">Standardmäßig aus. Nach erteilter Statistik-Einwilligung wird ein angemeldeter Kunde mit hrd.identify gesendet. Das Profil kommt aus einer nicht gecachten Anfrage und steht nie im anonymen HTML.</helpText>
+            <defaultValue>false</defaultValue>
         </input-field>
     </card>
 </config>
