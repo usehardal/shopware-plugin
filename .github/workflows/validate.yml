@@ -13,6 +13,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Same rule as Harness validate / checks: a pull request head is named
+      # after its Linear issue, feature/dev-1234 or bug/dev-1234. Pushes to
+      # main have no head ref, so this step does not run there.
+      - name: Branch name
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'EOF'
+          const branch = process.env.HEAD_REF ?? "";
+          const author = process.env.ACTOR ?? "";
+          const allowed =
+            /^(feature|bug)\/dev-\d+$/.test(branch) ||
+            (branch.startsWith("dependabot/") && author === "dependabot[bot]");
+          if (!allowed) {
+            const message = `Branch ${branch} should be named after its Linear issue: feature/dev-1234 or bug/dev-1234.`;
+            console.log(`::error title=Branch name::${message}`);
+            process.exit(1);
+          }
+          EOF
+
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
