@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<container xmlns="http://symfony.com/schema/dic/services"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">
+    <services>
+        <service id="Hardal\Analytics\Config\TrackingConfigFactory"/>
+
+        <service id="Hardal\Analytics\Config\SystemConfigSalesChannelConfigSource">
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+        </service>
+
+        <service id="Hardal\Analytics\Config\SalesChannelConfigResolver">
+            <argument type="service" id="Hardal\Analytics\Config\SystemConfigSalesChannelConfigSource"/>
+            <argument type="service" id="Hardal\Analytics\Config\TrackingConfigFactory"/>
+        </service>
+
+        <service id="Hardal\Analytics\Ecommerce\OrderTrackingCustomField"/>
+
+        <service id="Hardal\Analytics\Ecommerce\OrderTrackingCustomFieldInstaller" public="true">
+            <argument type="service" id="custom_field_set.repository"/>
+            <argument type="service" id="Hardal\Analytics\Ecommerce\OrderTrackingCustomField"/>
+        </service>
+
+        <service id="Hardal\Analytics\Storefront\TrackerMarkupRenderer"/>
+
+        <service id="Hardal\Analytics\Storefront\CustomerIdentity"/>
+
+        <service id="Hardal\Analytics\Storefront\HardalRouteLoader">
+            <tag name="routing.loader"/>
+        </service>
+
+        <service id="Hardal\Analytics\Storefront\Controller\IdentifyController" public="true">
+            <argument type="service" id="Hardal\Analytics\Config\SalesChannelConfigResolver"/>
+            <argument type="service" id="Hardal\Analytics\Storefront\CustomerIdentity"/>
+            <call method="setContainer">
+                <argument type="service" id="service_container"/>
+            </call>
+        </service>
+
+        <service id="Hardal\Analytics\Storefront\Cookie\HardalCookieProvider"
+                 decorates="Shopware\Storefront\Framework\Cookie\CookieProviderInterface">
+            <argument type="service" id="Hardal\Analytics\Storefront\Cookie\HardalCookieProvider.inner"/>
+            <argument type="service" id="request_stack"/>
+            <argument type="service" id="Hardal\Analytics\Config\SalesChannelConfigResolver"/>
+        </service>
+
+        <service id="Hardal\Analytics\Storefront\Twig\HardalTwigExtension">
+            <argument type="service" id="request_stack"/>
+            <argument type="service" id="Hardal\Analytics\Config\SalesChannelConfigResolver"/>
+            <argument type="service" id="Hardal\Analytics\Storefront\TrackerMarkupRenderer"/>
+            <argument type="service" id="router"/>
+            <tag name="twig.extension"/>
+        </service>
+
+        <service id="Hardal\Analytics\Storefront\Subscriber\HardalStorefrontSubscriber">
+            <argument type="service" id="sales_channel.product.repository"/>
+            <argument type="service" id="order.repository"/>
+            <argument type="service" id="category.repository"/>
+            <argument type="service" id="request_stack"/>
+            <argument type="service" id="router"/>
+            <tag name="kernel.event_subscriber"/>
+        </service>
+    </services>
+</container>

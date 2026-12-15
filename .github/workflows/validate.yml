@@ -1,0 +1,79 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Same rule as Harness validate / checks: a pull request head is named
+      # after its Linear issue, feature/dev-1234 or bug/dev-1234. Pushes to
+      # main have no head ref, so this step does not run there.
+      - name: Branch name
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'EOF'
+          const branch = process.env.HEAD_REF ?? "";
+          const author = process.env.ACTOR ?? "";
+          const allowed =
+            /^(feature|bug)\/dev-\d+$/.test(branch) ||
+            (branch.startsWith("dependabot/") && author === "dependabot[bot]");
+          if (!allowed) {
+            const message = `Branch ${branch} should be named after its Linear issue: feature/dev-1234 or bug/dev-1234.`;
+            console.log(`::error title=Branch name::${message}`);
+            process.exit(1);
+          }
+          EOF
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, zip, curl
+          coverage: none
+          tools: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install zip
+        run: sudo apt-get update && sudo apt-get install -y zip unzip
+
+      - name: php -l
+        run: |
+          set -euo pipefail
+          find src tests stubs -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: PHPUnit
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/phpunit.phar https://phar.phpunit.de/phpunit-10.5.45.phar
+          php /tmp/phpunit.phar -c phpunit.xml.dist --do-not-cache-result
+
+      - name: Node tests
+        run: node --test tests/js/hardal-storefront.test.js
+
+      - name: PHPStan
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/phpstan.phar https://github.com/phpstan/phpstan/releases/download/2.1.22/phpstan.phar
+          php /tmp/phpstan.phar analyse -c phpstan.neon.dist --no-progress --memory-limit=1G
+
+      - name: Build extension zip
+        run: |
+          set -euo pipefail
+          bash scripts/build-zip.sh
+          unzip -t dist/HardalAnalytics.zip

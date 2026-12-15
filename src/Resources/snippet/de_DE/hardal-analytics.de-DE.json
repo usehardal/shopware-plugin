@@ -1,0 +1,8 @@
+{
+    "hardal-analytics": {
+        "cookie": {
+            "name": "Hardal Analytics",
+            "description": "Statistik-Cookie für Hardal. Bei Zustimmung kann Hardal ein Erstpartei-Identitäts-Cookie speichern. Bei Ablehnung bleibt die Messung anonym."
+        }
+    }
+}

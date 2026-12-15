@@ -1,0 +1,9 @@
+{% sw_extends '@Storefront/storefront/component/product/listing.html.twig' %}
+
+{% block element_product_listing_row %}
+    {% set hardalListing = hardal_listing_markup() %}
+    {% if hardalListing %}
+        {{ hardalListing|raw }}
+    {% endif %}
+    {{ parent() }}
+{% endblock %}

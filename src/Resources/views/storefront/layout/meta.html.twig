@@ -1,0 +1,9 @@
+{% sw_extends '@Storefront/storefront/layout/meta.html.twig' %}
+
+{% block layout_head_javascript_tracking %}
+    {{ parent() }}
+    {% set hardalMarkup = hardal_storefront_markup(asset('bundles/hardalanalytics/hardal-analytics.js'), path('frontend.hardal.identify')) %}
+    {% if hardalMarkup %}
+        {{ hardalMarkup|raw }}
+    {% endif %}
+{% endblock %}

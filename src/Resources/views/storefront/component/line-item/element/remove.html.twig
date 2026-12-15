@@ -1,0 +1,11 @@
+{% sw_extends '@Storefront/storefront/component/line-item/element/remove.html.twig' %}
+
+{% block component_line_item_remove_redirect %}
+    {% if lineItem is defined and lineItem %}
+        {% set hardalLine = hardal_line_item_json(lineItem) %}
+        {% if hardalLine %}
+            <input type="hidden" data-hardal-item="{{ hardalLine }}">
+        {% endif %}
+    {% endif %}
+    {{ parent() }}
+{% endblock %}
