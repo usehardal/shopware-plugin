@@ -70,6 +70,8 @@ On a fresh render, Shopware omits the tracker on password recovery pages and whe
 
 Account events, cart events, checkout steps and purchases use `Cache-Control: private, no-store`. Ordinary signed-in browsing and search results retain Shopware’s cache policy.
 
+**Exclude logged-in pages from all shared and full-page caches**, including the HTTP cache, reverse proxies, CDNs and caching plugins. With identify enabled, the first eligible page after login or sign-up can contain customer data that another visitor could receive from the cache.
+
 ## Identify
 
 **Identify logged-in customers** defaults to off per sales channel. Shopware login and non-guest registration events leave a one-use entry in the server session. On the next eligible page for that customer and channel, the plugin clears the entry and, when enabled, renders the customer ID and non-empty traits in private page JSON. Traits can include `email`, `firstName`, `lastName`, `phone`, `city`, `state`, `zip` and `country`.
@@ -165,7 +167,7 @@ GitHub Actions workflow `validate`, job `checks`, runs on pull requests and on p
 
 - `php -l` on PHP sources, tests, and stubs
 - PHPUnit (`phpunit.xml.dist`)
-- `node --test tests/js/hardal-storefront.test.js`
+- `node --test tests/js/*.test.js`
 - PHPStan level 8 (`phpstan.neon.dist`)
 - `bash scripts/build-zip.sh`
 
