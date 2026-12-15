@@ -2,7 +2,7 @@
 
 {% block layout_head_javascript_tracking %}
     {{ parent() }}
-    {% set hardalMarkup = hardal_storefront_markup(asset('bundles/hardalanalytics/hardal-analytics.js'), path('frontend.hardal.identify')) %}
+    {% set hardalMarkup = hardal_storefront_markup(asset('bundles/hardalanalytics/hardal-analytics.js')) %}
     {% if hardalMarkup %}
         {{ hardalMarkup|raw }}
         {% if app.request.attributes.get('_route') == 'frontend.checkout.confirm.page' %}

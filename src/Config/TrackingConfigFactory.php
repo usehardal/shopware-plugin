@@ -38,10 +38,10 @@ final class TrackingConfigFactory
             return;
         }
         if ($key === ConfigKeys::TRACKING_DOMAIN && $this->normalizeDomain($value) === null) {
-            throw new BadRequestHttpException('Hardal tracking domain must be an HTTPS origin such as https://track.example.com without credentials, path, query or fragment.');
+            throw new BadRequestHttpException('Invalid Hardal tracking domain. Enter an HTTPS origin such as https://track.example.com without credentials, path, query or fragment.');
         }
         if (in_array($key, [ConfigKeys::TENANT_ID, ConfigKeys::SOURCE_ID], true) && $this->normalizeId($value) === null) {
-            throw new BadRequestHttpException($key === ConfigKeys::TENANT_ID ? 'Hardal Tenant ID must be a UUID.' : 'Hardal Source ID must be a UUID.');
+            throw new BadRequestHttpException($key === ConfigKeys::TENANT_ID ? 'Invalid Hardal Tenant ID. Enter a UUID.' : 'Invalid Hardal Source ID. Enter a UUID.');
         }
     }
 

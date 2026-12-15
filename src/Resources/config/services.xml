@@ -25,20 +25,6 @@
 
         <service id="Hardal\Analytics\Storefront\TrackerMarkupRenderer"/>
 
-        <service id="Hardal\Analytics\Storefront\CustomerIdentity"/>
-
-        <service id="Hardal\Analytics\Storefront\HardalRouteLoader">
-            <tag name="routing.loader"/>
-        </service>
-
-        <service id="Hardal\Analytics\Storefront\Controller\IdentifyController" public="true">
-            <argument type="service" id="Hardal\Analytics\Config\SalesChannelConfigResolver"/>
-            <argument type="service" id="Hardal\Analytics\Storefront\CustomerIdentity"/>
-            <call method="setContainer">
-                <argument type="service" id="service_container"/>
-            </call>
-        </service>
-
         <service id="Hardal\Analytics\Storefront\Cookie\HardalCookieProvider"
                  decorates="Shopware\Storefront\Framework\Cookie\CookieProviderInterface">
             <argument type="service" id="Hardal\Analytics\Storefront\Cookie\HardalCookieProvider.inner"/>

@@ -12,7 +12,6 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
 
-    var SIGNAL_PREFIX = 'hardal-analytics:signal:';
     var COOKIE_NAME = 'hardal-analytics';
     var COOKIE_CONFIGURATION_UPDATE = 'CookieConfiguration_Update';
 
@@ -85,7 +84,7 @@
 
     function shouldIdentify(input) {
         return !!(input
-            && input.identifyEnabled === true
+            && input.hasAccountEvent === true
             && input.consent === 'granted'
             && input.consentStatus === 'granted'
             && input.userId);
@@ -245,80 +244,14 @@
         return choice === '0' || readConsentCookie(document, 'cookie-preference') === '1' ? 'denied' : 'unknown';
     }
 
-    function memoryStorage() {
-        var data = {};
-        return {
-            getItem: function (key) {
-                return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
-            },
-            setItem: function (key, value) {
-                data[key] = String(value);
-            }
-        };
-    }
-
-    function safeGet(store, key) {
-        try {
-            return store.getItem(key);
-        } catch (error) {
-            return null;
-        }
-    }
-
-    function safeSet(store, key, value) {
-        try {
-            store.setItem(key, value);
-        } catch (error) {
-            /* Private mode can reject storage writes. The in-memory set still blocks a second send. */
-        }
-    }
-
-    function createPurchaseLedger(storage) {
-        var session = storage && storage.session ? storage.session : memoryStorage();
-        var local = storage && storage.local ? storage.local : memoryStorage();
-        var memory = {};
-
-        function purchaseKey(id) {
-            return 'hardal-analytics:purchase:' + id;
-        }
-
-        function guardKey(id) {
-            return 'hardal-analytics:order-guard:' + id;
-        }
-
-        return {
-            wasSent: function (transactionId) {
-                if (!transactionId || memory[transactionId]) {
-                    return !!transactionId && !!memory[transactionId];
-                }
-                var key = purchaseKey(transactionId);
-                var guard = guardKey(transactionId);
-                return safeGet(session, key) === '1'
-                    || safeGet(local, key) === '1'
-                    || safeGet(session, guard) === transactionId
-                    || safeGet(local, guard) === transactionId;
-            },
-            mark: function (transactionId) {
-                memory[transactionId] = true;
-                safeSet(session, purchaseKey(transactionId), '1');
-                safeSet(local, purchaseKey(transactionId), '1');
-                safeSet(session, guardKey(transactionId), transactionId);
-                safeSet(local, guardKey(transactionId), transactionId);
-            }
-        };
-    }
-
     function createRuntime(options) {
         var window = options.window || {};
-        var ledger = options.ledger;
         var queue = [];
         var sent = {};
         var recentActions = {};
         var consent = 'unknown';
         var consentSent = null;
-        var identifyPayload = null;
-        var identifySent = false;
-        var identifyEnabled = options.identifyEnabled === true;
+        var identifyPayload = options.identity;
         var checkout = null;
 
         function isReady() {
@@ -334,29 +267,10 @@
                     return;
                 }
                 sent[event.name] = selection;
-                if (consent === 'granted' && !signalAllowed(window, event.dedupeKey, Date.now(), !!previous)) {
-                    return;
-                }
             } else if (sent[event.dedupeKey]) {
                 return;
             }
-            if (event.name === 'purchase') {
-                var transactionId = event.payload && event.payload.transaction_id;
-                if (consent === 'granted' && !ledger) {
-                    ledger = createPurchaseLedger(options.storage || {
-                        session: readStorage(window, 'sessionStorage'),
-                        local: readStorage(window, 'localStorage')
-                    });
-                }
-                if (!transactionId || (consent === 'granted' && ledger.wasSent(transactionId))) {
-                    sent[event.dedupeKey] = true;
-                    return;
-                }
-                window.hrd.track(event.name, event.payload);
-                sent[event.dedupeKey] = true;
-                if (consent === 'granted') {
-                    ledger.mark(transactionId);
-                }
+            if (event.name === 'purchase' && !event.payload.transaction_id) {
                 return;
             }
             window.hrd.track(event.name, event.payload);
@@ -386,11 +300,11 @@
         }
 
         function maybeIdentify() {
-            if (identifySent || !identifyPayload || !identifyPayload.userId || !isReady()) {
+            if (!identifyPayload || !isReady() || typeof window.hrd.identify !== 'function') {
                 return;
             }
             if (!shouldIdentify({
-                identifyEnabled: identifyEnabled,
+                hasAccountEvent: options.hasAccountEvent,
                 consent: consent,
                 consentStatus: consentStatus(),
                 userId: identifyPayload.userId
@@ -398,7 +312,7 @@
                 return;
             }
             window.hrd.identify(String(identifyPayload.userId), identifyTraits(identifyPayload.traits));
-            identifySent = true;
+            identifyPayload = null;
         }
 
         return {
@@ -406,36 +320,23 @@
             currentConsent: function () {
                 return consent;
             },
-            setIdentifyEnabled: function (enabled) {
-                identifyEnabled = enabled === true;
-            },
-            setIdentifyPayload: function (payload) {
-                identifyPayload = payload;
-            },
             setConsent: function (state) {
                 if (state !== 'granted' && state !== 'denied') {
                     return;
                 }
                 if (state === 'denied') {
-                    identifySent = false;
                     identifyPayload = null;
                 }
                 consent = state;
                 applyConsent();
+                maybeIdentify();
             },
-            enqueue: function (event, repeatedConfirm) {
+            enqueue: function (event) {
                 if (!event || typeof event.name !== 'string' || !event.payload) {
                     return;
                 }
                 if (event.name === 'begin_checkout' || event.name === 'view_cart') {
                     checkout = event.payload;
-                }
-                if (repeatedConfirm && event.name === 'begin_checkout') {
-                    return;
-                }
-                if (repeatedConfirm && (event.name === 'add_shipping_info' || event.name === 'add_payment_info')) {
-                    sent[event.name] = event.payload.shipping_tier || event.payload.payment_type;
-                    return;
                 }
                 queue.push({
                     name: event.name,
@@ -454,7 +355,7 @@
                 }
                 return true;
             },
-            trackCheckoutSignal: function (name, field, value, now) {
+            trackCheckoutSignal: function (name, field, value) {
                 if (!checkout || !value) {
                     return false;
                 }
@@ -500,17 +401,17 @@
 
     function readPageEvents(document) {
         if (!document || typeof document.getElementById !== 'function') {
-            return [];
+            return { events: [] };
         }
         var node = document.getElementById('hardal-analytics-page-events');
         if (!node) {
-            return [];
+            return { events: [] };
         }
         try {
             var parsed = JSON.parse(node.textContent || node.innerHTML || '');
-            return parsed && Array.isArray(parsed.events) ? parsed.events : [];
+            return parsed && Array.isArray(parsed.events) ? parsed : { events: [] };
         } catch (error) {
-            return [];
+            return { events: [] };
         }
     }
 
@@ -552,18 +453,6 @@
         } catch (error) {
             return null;
         }
-    }
-
-    function signalAllowed(window, key, now, changed) {
-        var storage = readStorage(window, 'sessionStorage') || memoryStorage();
-        var storageKey = SIGNAL_PREFIX + key;
-        var raw = safeGet(storage, storageKey);
-        var last = raw ? parseInt(raw, 10) : 0;
-        if (!changed && now - last < 2000) {
-            return false;
-        }
-        safeSet(storage, storageKey, String(now));
-        return true;
     }
 
     function readItemPayload(root) {
@@ -706,7 +595,7 @@
         return buildAddToCartPayload(parsed.currency, parsed.item, parsed.item.quantity || 1);
     }
 
-    function bindConsent(window, document, runtime, config) {
+    function bindConsent(window, document, runtime) {
         // Shopware's required-only button saves preferences without publishing an update.
         document.addEventListener('click', function (event) {
             if (closest(event.target, '.js-cookie-permission-button')) {
@@ -718,7 +607,6 @@
 
         var handler = function (event) {
             runtime.setConsent(consentFromUpdate(document, event));
-            refreshIdentify(window, runtime, config || {});
         };
         if (document.$emitter && typeof document.$emitter.subscribe === 'function') {
             document.$emitter.subscribe(COOKIE_CONFIGURATION_UPDATE, handler);
@@ -759,72 +647,6 @@
         }
     }
 
-    function readStorage(window, name) {
-        try {
-            return window[name] || null;
-        } catch (error) {
-            return null;
-        }
-    }
-
-    function readRuntimeConfig(document) {
-        if (!document || !document.getElementById) {
-            return { identifyEnabled: false, identifyUrl: '' };
-        }
-        var node = document.getElementById('hardal-analytics-runtime');
-        if (!node) {
-            return { identifyEnabled: false, identifyUrl: '' };
-        }
-        try {
-            var parsed = JSON.parse(node.textContent || node.innerHTML || '');
-            return {
-                identifyEnabled: parsed.identifyEnabled === true,
-                identifyUrl: parsed.identifyUrl || ''
-            };
-        } catch (error) {
-            return { identifyEnabled: false, identifyUrl: '' };
-        }
-    }
-
-    function loadIdentify(window, url) {
-        if (!url || typeof window.fetch !== 'function') {
-            return Promise.resolve(null);
-        }
-        return window.fetch(url, {
-            method: 'GET',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json'
-            }
-        }).then(function (response) {
-            if (!response || response.status === 204) {
-                return null;
-            }
-            return response.json();
-        }).catch(function () {
-            return null;
-        });
-    }
-
-    function refreshIdentify(window, runtime, config) {
-        if (!runtime.currentConsent || runtime.currentConsent() !== 'granted' || !config.identifyEnabled) {
-            runtime.flush();
-            return;
-        }
-        loadIdentify(window, config.identifyUrl).then(function (body) {
-            if (runtime.currentConsent() !== 'granted') {
-                runtime.flush();
-                return;
-            }
-            if (body && body.userId) {
-                runtime.setIdentifyPayload(body);
-            }
-            runtime.flush();
-        });
-    }
-
     function bindListingRefresh(document, runtime) {
         document.addEventListener('Listing/afterRenderResponse', function (event) {
             var node = event && event.target && event.target.querySelector
@@ -854,8 +676,11 @@
         }
 
         function lead(detail) {
-            var id = detail.lead_id || detail.submission_id || 'lead-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-            var payload = { lead_id: String(id) };
+            var id = detail.lead_id == null ? detail.submission_id : detail.lead_id;
+            var payload = {};
+            if ((typeof id === 'number' && isFinite(id)) || (typeof id === 'string' && id.trim())) {
+                payload.lead_id = String(id);
+            }
             if (typeof detail.lead_source === 'string' && detail.lead_source) {
                 payload.lead_source = detail.lead_source;
             }
@@ -922,9 +747,9 @@
         }
     }
 
-    function sensitiveUrl(href, link) {
+    function sensitiveUrl(href) {
         var url = new URL(href);
-        var blocked = !!(url.username || url.password || !link && /\/account\/recover(?:\/|$)/i.test(decodeURIComponent(url.pathname)));
+        var blocked = !!(url.username || url.password || /\/account\/recover(?:\/|$)/i.test(decodeURIComponent(url.pathname)));
         function check(value, name) {
             if (/(?:key|token|hash|password|passwd)$|^(?:id_cart|id_customer|email|reset_token.*|token_.+)$/i.test(name.split('[')[0])) {
                 blocked = true;
@@ -935,36 +760,6 @@
         return blocked;
     }
 
-    function startTracker(window, document, consent) {
-        try {
-            if (window.location && (sensitiveUrl(window.location.href) || (document.referrer && sensitiveUrl(document.referrer)))) {
-                return false;
-            }
-            var tag = document.getElementById('hardal-analytics-tracker');
-            if (tag && tag.getAttribute && tag.getAttribute('data-src')) {
-                var script = document.createElement('script');
-                script.async = true;
-                script.id = tag.id;
-                script.src = tag.getAttribute('data-src');
-                ['data-tenant-id', 'data-source-id', 'data-auto-track', 'data-spa'].forEach(function (name) {
-                    script.setAttribute(name, tag.getAttribute(name));
-                });
-                if (Array.prototype.some.call(document.querySelectorAll('a[href], area[href]'), function (link) {
-                    return sensitiveUrl(new URL(link.href, window.location.href).href, true);
-                })) {
-                    script.setAttribute('data-auto-track', 'false');
-                }
-                if (consent !== 'unknown') {
-                    script.setAttribute('data-consent', consent);
-                }
-                tag.parentNode.replaceChild(script, tag);
-            }
-            return true;
-        } catch (error) {
-            return false;
-        }
-    }
-
     function boot(window, document) {
         if (!window || !document) {
             return null;
@@ -972,62 +767,29 @@
         if (window.__hardalAnalyticsStarted) {
             return window.__hardalAnalyticsRuntime;
         }
-        var consent = consentFromUpdate(document);
-        if (!startTracker(window, document, consent)) {
-            return null;
+        var sensitive;
+        try {
+            sensitive = window.location && (sensitiveUrl(window.location.href) || (document.referrer && sensitiveUrl(document.referrer)));
+        } catch (error) {
+            sensitive = true;
         }
-        var runtime = createRuntime({ window: window });
-        var config = readRuntimeConfig(document);
+        var page = sensitive ? { events: [] } : readPageEvents(document);
+        var runtime = createRuntime({
+            window: window,
+            identity: page.identity,
+            hasAccountEvent: page.events.some(function (event) {
+                return event && (event.name === 'login' || event.name === 'sign_up');
+            })
+        });
         window.__hardalAnalyticsStarted = true;
         window.__hardalAnalyticsRuntime = runtime;
-        runtime.setIdentifyEnabled(config.identifyEnabled);
-        runtime.setConsent(consent);
-        // Shopware reloads or redirects back to confirm after a method change.
-        // Keep the new cart and selections for subsequent changes without replaying the page.
-        var navigation = window.performance && window.performance.getEntriesByType
-            && window.performance.getEntriesByType('navigation')[0];
-        var reload = navigation && navigation.type === 'reload';
-        var repeatedConfirm = reload || (document.referrer && window.location
-            && document.referrer.split(/[?#]/)[0] === window.location.href.split(/[?#]/)[0]);
-        var events = readPageEvents(document);
-        var missing = [];
-        if (repeatedConfirm && !reload && consent === 'granted') {
-            // A redirect can discard the queue before tracker startup. Consult only
-            // the existing method timestamps, without creating a checkout marker.
-            var seen = false;
-            for (var i = 0; i < events.length; i++) {
-                var step = events[i];
-                if (!step || !step.dedupeKey || (step.name !== 'add_shipping_info' && step.name !== 'add_payment_info')) {
-                    continue;
-                }
-                var storage = readStorage(window, 'sessionStorage');
-                if (!storage) {
-                    break;
-                }
-                try {
-                    if (storage.getItem(SIGNAL_PREFIX + step.dedupeKey)) {
-                        seen = true;
-                    } else {
-                        missing.push(step.name);
-                    }
-                } catch (error) {
-                    missing = [];
-                    break;
-                }
-            }
-            if (!seen && missing.length) {
-                missing.push('begin_checkout');
-            }
-        }
-        events.forEach(function (event) {
-            runtime.enqueue(event, repeatedConfirm && event && missing.indexOf(event.name) === -1);
-        });
-        bindAddToCart(document, runtime);
-        bindConsent(window, document, runtime, config);
-        bindListingRefresh(document, runtime);
-        bindMarketing(window, document, runtime);
-        if (config.identifyEnabled && runtime.currentConsent() === 'granted') {
-            refreshIdentify(window, runtime, config);
+        runtime.setConsent(consentFromUpdate(document));
+        bindConsent(window, document, runtime);
+        if (!sensitive) {
+            page.events.forEach(runtime.enqueue);
+            bindAddToCart(document, runtime);
+            bindListingRefresh(document, runtime);
+            bindMarketing(window, document, runtime);
         }
         flushWhenReady(window, document, runtime);
         return runtime;
@@ -1043,8 +805,6 @@
         commercePayload: commercePayload,
         readConsentCookie: readConsentCookie,
         consentFromUpdate: consentFromUpdate,
-        createPurchaseLedger: createPurchaseLedger,
-        memoryStorage: memoryStorage,
         createRuntime: createRuntime,
         parseAddToCartForm: parseAddToCartForm,
         boot: boot

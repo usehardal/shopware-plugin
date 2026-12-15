@@ -65,15 +65,17 @@ final class AcceptanceTest extends TestCase
             [false, 'frontend.account.login', false, 'login'],
         ] as [$guest, $route, $register, $expected]) {
             $customer = $this->createMock(CustomerEntity::class);
+            $customer->method('getId')->willReturn('customer');
             $customer->method('getGuest')->willReturn($guest);
             $event = $this->createMock($register ? CustomerRegisterEvent::class : CustomerLoginEvent::class);
             $event->method('getCustomer')->willReturn($customer);
             $session = $this->createMock(Session::class);
             $session->expects($expected === null ? self::never() : self::once())
-                ->method('set')->with('hardal_auth_events', [$expected]);
+                ->method('set')->with('hardal_auth_events', ['channel' => 'shop', 'customer' => 'customer', 'hardal_auth_events' => [$expected]]);
             $request = $this->createMock(Request::class);
             $request->attributes = new \Symfony\Component\HttpFoundation\ParameterBag();
             $request->attributes->set('_route', $route);
+            $request->attributes->set('sw-sales-channel-id', 'shop');
             $request->method('hasSession')->willReturn(true);
             $request->method('getSession')->willReturn($session);
             $stack = $this->createMock(RequestStack::class);
@@ -171,6 +173,7 @@ final class AcceptanceTest extends TestCase
                 $factory->validateSave(new BeforeSystemConfigChangedEvent(ConfigKeys::TRACKING_DOMAIN, $value, null));
                 self::fail('Invalid domain accepted');
             } catch (BadRequestHttpException $error) {
+                self::assertStringContainsString('tracking domain', $error->getMessage());
                 self::assertStringContainsString('HTTPS', $error->getMessage());
             }
         }
@@ -185,6 +188,7 @@ final class AcceptanceTest extends TestCase
                 $factory->validateSave(new BeforeSystemConfigChangedEvent($key, 'invalid', null));
                 self::fail('Invalid UUID accepted');
             } catch (BadRequestHttpException $error) {
+                self::assertStringContainsString($key === ConfigKeys::TENANT_ID ? 'Tenant ID' : 'Source ID', $error->getMessage());
                 self::assertStringContainsString('UUID', $error->getMessage());
             }
             $factory->validateSave(new BeforeSystemConfigChangedEvent($key, '11111111-0000-4000-8000-aaaaaaaaaaaa', null));

@@ -8,6 +8,7 @@ use Hardal\Analytics\Ecommerce\PurchaseDedup;
 use Hardal\Analytics\Ecommerce\ShopwareLineMapper;
 use Hardal\Analytics\Storefront\HardalRequest;
 use Shopware\Core\Checkout\Cart\LineItem\LineItem;
+use Shopware\Core\Checkout\Customer\CustomerEntity;
 use Shopware\Core\Checkout\Customer\Event\CustomerLoginEvent;
 use Shopware\Core\Checkout\Customer\Event\CustomerRegisterEvent;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
@@ -230,31 +231,32 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
 
     public function onRegister(CustomerRegisterEvent $event): void
     {
-        $this->queueAuth('sign_up', $event->getCustomer()->getGuest());
+        $this->queueAuth('sign_up', $event->getCustomer());
     }
 
     public function onLogin(CustomerLoginEvent $event): void
     {
-        $this->queueAuth('login', $event->getCustomer()->getGuest());
+        $this->queueAuth('login', $event->getCustomer());
     }
 
-    private function queueAuth(string $name, bool $guest): void
+    private function queueAuth(string $name, CustomerEntity $customer): void
     {
         $request = $this->requestStack->getCurrentRequest();
         if ($request === null || !$request->hasSession()) {
             return;
         }
 
-        if ($guest || ($name === 'login' && $request->attributes->get('_route') !== 'frontend.account.login')) {
+        if ($customer->getGuest() || ($name === 'login' && $request->attributes->get('_route') !== 'frontend.account.login')) {
             return;
         }
 
         $session = $request->getSession();
-        $bag = $this->authEvents->push(
-            [AuthEventQueue::KEY => $session->get(AuthEventQueue::KEY, [])],
-            $name
-        );
-        $session->set(AuthEventQueue::KEY, $bag[AuthEventQueue::KEY]);
+        $channel = $request->attributes->get('sw-sales-channel-id');
+        $bag = $session->get(AuthEventQueue::KEY);
+        if (!is_array($bag) || ($bag['channel'] ?? null) !== $channel || ($bag['customer'] ?? null) !== $customer->getId()) {
+            $bag = ['channel' => $channel, 'customer' => $customer->getId()];
+        }
+        $session->set(AuthEventQueue::KEY, $this->authEvents->push($bag, $name));
     }
 
     private function markPurchaseTracked(OrderEntity $order, SalesChannelContext $context): void
@@ -265,7 +267,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
                 'customFields' => $this->purchases->mark($order->getCustomFields()),
             ]], $context->getContext());
         } catch (Throwable) {
-            // A browser guard is available only with consent.
+            // Keep the finish page usable if the order flag cannot be saved.
         }
     }
 

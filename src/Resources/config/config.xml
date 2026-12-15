@@ -56,8 +56,8 @@
             <name>identifyEnabled</name>
             <label>Identify logged-in customers</label>
             <label lang="de-DE">Angemeldete Kunden identifizieren</label>
-            <helpText>Default off. After statistics consent is granted, signed-in customers are sent with hrd.identify. The customer profile is loaded from an uncached request and is never written into anonymous HTML.</helpText>
-            <helpText lang="de-DE">Standardmäßig aus. Nach erteilter Statistik-Einwilligung wird ein angemeldeter Kunde mit hrd.identify gesendet. Das Profil kommt aus einer nicht gecachten Anfrage und steht nie im anonymen HTML.</helpText>
+            <helpText>Default off. With statistics consent, identify customers once at login or registration.</helpText>
+            <helpText lang="de-DE">Standardmäßig aus. Mit Statistik-Einwilligung werden Kunden einmal bei der Anmeldung oder Registrierung identifiziert.</helpText>
             <defaultValue>false</defaultValue>
         </input-field>
     </card>
