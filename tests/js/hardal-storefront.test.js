@@ -746,7 +746,10 @@ for (const choice of ['unknown', 'denied', 'granted']) {
         if (choice !== 'granted') assert.deepEqual(writes, []);
         else {
             assert.equal(writes.filter(([type]) => type === 'local').length, 2);
-            assert.equal(writes.filter(([type]) => type === 'session').length, 4);
+            assert.deepEqual(writes.filter(([type]) => type === 'session').map(([, key]) => key), [
+                'hardal-analytics:purchase:42', 'hardal-analytics:order-guard:42',
+                'hardal-analytics:signal:add_shipping_info:test', 'hardal-analytics:signal:add_payment_info:test'
+            ]);
         }
         assert.equal(runtime.currentConsent(), choice);
         assert.ok(!calls.some(([method]) => method === 'consent'));
@@ -817,4 +820,249 @@ test('tracker starts with the stored choice and preserves automatic events on sa
         }
         assert.deepEqual(calls, []);
     }
+});
+
+test('checkout tracks method names, real transitions and one start through confirm reloads', () => {
+    const { hrd, calls } = hrdRecorder();
+    const sessionStorage = hardal.memoryStorage();
+    function confirm(payment, shipping, returning = false) {
+        const events = [
+            ['begin_checkout', {}],
+            ['add_shipping_info', { shipping_tier: shipping }],
+            ['add_payment_info', { payment_type: payment }]
+        ].map(([name, fields]) => ({
+            name, dedupeKey: [name, ...Object.values(fields)].join(':'),
+            payload: { currency: 'EUR', items: [tee], ...fields }
+        }));
+        let change;
+        const href = 'https://shop.example/checkout/confirm';
+        const runtime = hardal.boot({ hrd, sessionStorage, location: { href } }, {
+            referrer: returning ? href : 'https://shop.example/checkout/cart',
+            cookie: 'hardal-analytics=1',
+            getElementById: id => id.endsWith('page-events') ? { textContent: JSON.stringify({ events }) } : null,
+            addEventListener(name, fn) { if (name === 'change') change = fn; },
+            querySelector: () => ({ textContent: 'Wrong name and description', querySelector: s =>
+                s.includes('strong') ? { textContent: '  Paid in advance  ' } : null })
+        });
+        change({ target: { name: 'paymentMethodId', id: 'method' } });
+        return runtime;
+    }
+    const first = confirm('Invoice', 'Standard');
+    first.trackCheckoutSignal('add_shipping_info', 'shipping_tier', 'Express');
+    const next = confirm('Paid in advance', 'Express', true);
+    next.trackCheckoutSignal('add_shipping_info', 'shipping_tier', 'Standard');
+    next.trackCheckoutSignal('add_shipping_info', 'shipping_tier', 'Express');
+    assert.deepEqual(calls.filter(c => c[0] === 'track').map(([, name, p]) => p.payment_type || p.shipping_tier || name),
+        ['begin_checkout', 'Standard', 'Invoice', 'Paid in advance', 'Express', 'Standard', 'Express']);
+    next.enqueue({ name: 'purchase', payload: { transaction_id: 'test-order' } });
+    next.flush();
+    confirm('Invoice', 'Standard');
+    assert.equal(calls.filter(c => c[1] === 'begin_checkout').length, 2);
+});
+
+test('identify repeats on new pages without accessing storage', () => {
+    const ids = [];
+    const hrd = { ...hrdRecorder().hrd, consentStatus: () => ({ data: { consent: 'granted' } }),
+        identify: id => ids.push(id) };
+    let reads = 0;
+    for (const userId of ['1','1','2','2']) {
+        const runtime = hardal.createRuntime({ window: { hrd, get sessionStorage() { reads++; return null; } }, identifyEnabled: true });
+        runtime.setConsent('granted');
+        runtime.setIdentifyPayload({ userId });
+        runtime.flush();
+    }
+    assert.equal(reads, 0);
+    assert.deepEqual(ids, ['1','1','2','2']);
+});
+
+test('missing brand and category stay absent on removal', () => {
+    const item = hardal.normalizeItem({ productId: 'variant', item_brand: ' ', item_category: '', item_url: '/detail/variant' }, 1);
+    assert.equal(item.item_id, 'variant');
+    assert.equal(item.item_url, '/detail/variant');
+    assert.ok(!('item_brand' in item || 'item_category' in item));
+});
+
+test('checkout uses memory before grant and existing signal timestamps only within the same storage', () => {
+    const { hrd, calls } = hrdRecorder();
+    const sessionStorage = hardal.memoryStorage();
+    let reads = 0;
+    const window = { hrd, get sessionStorage() { reads++; return sessionStorage; } };
+    function start(channel, item, state) {
+        const runtime = hardal.createRuntime({ window: channel === 'a' ? window : { hrd, sessionStorage: hardal.memoryStorage() } });
+        runtime.setConsent(state);
+        for (let i = 0; i < 2; i++) {
+            runtime.enqueue({ name: 'begin_checkout', payload: { items: [item] } });
+            runtime.trackCheckoutSignal('add_shipping_info', 'shipping_tier', 'Express');
+        }
+        return runtime;
+    }
+    start('a', tee, 'denied');
+    const pending = start('a', tee, 'unknown');
+    assert.equal(reads, 0);
+    pending.setConsent('granted');
+    start('a', tee, 'granted');
+    start('a', cap, 'granted');
+    start('b', cap, 'granted');
+    assert.deepEqual(calls.filter(c => c[0] === 'track').map(c => c[1]),
+        ['begin_checkout', 'add_shipping_info', 'begin_checkout', 'add_shipping_info',
+            'begin_checkout', 'add_shipping_info', 'begin_checkout', 'begin_checkout', 'add_shipping_info']);
+});
+
+test('regrant after loading a denied page identifies again without storage', () => {
+    const store = hardal.memoryStorage();
+    const ids = [];
+    const hrd = { ...hrdRecorder().hrd, consentStatus: () => ({ data: { consent: 'granted' } }),
+        identify: id => ids.push(id) };
+    let reads = 0;
+    const window = { hrd, get sessionStorage() { reads++; return store; } };
+    const start = () => hardal.createRuntime({ window, identifyEnabled: true });
+    function grant(runtime) {
+        runtime.setConsent('granted');
+        runtime.setIdentifyPayload({ userId: 'customer' });
+        runtime.flush();
+    }
+    grant(start());
+    const denied = start();
+    reads = 0;
+    denied.setConsent('denied');
+    assert.equal(reads, 0);
+    grant(denied);
+    assert.deepEqual(ids, ['customer', 'customer']);
+});
+
+test('method changes use wrapping label names and selected option text', () => {
+    const { hrd, calls } = hrdRecorder();
+    let change;
+    const runtime = hardal.boot({ hrd }, {
+        getElementById: () => null,
+        querySelector: selector => selector === 'meta[data-hardal-payment="' + 'c'.repeat(32) + '"]'
+            ? { content: 'Direct debit' } : null,
+        addEventListener(name, fn) { if (name === 'change') change = fn; }
+    });
+    runtime.enqueue({ name: 'begin_checkout', payload: { items: [tee] } });
+    change({ target: { name: 'shippingMethodId', id: 's', value: 'internal-id',
+        labels: [{ textContent: 'Express\n    Guaranteed next day' }] } });
+    change({ target: { name: 'paymentMethodId', id: 'p', value: 'internal-id',
+        selectedOptions: [{ textContent: 'Invoice' }] } });
+    assert.equal(calls[1][2].shipping_tier, 'Express');
+    assert.equal(calls[2][2].payment_type, 'Invoice');
+    change({ target: { name: 'paymentMethodId', value: 'a'.repeat(32) } });
+    assert.equal(calls.length, 3);
+    change({ target: { name: 'paymentMethodId', value: 'b'.repeat(32),
+        labels: [{ textContent: '  ', querySelector: selector => selector === 'img[alt]' ? { alt: 'Pay by card' } : null }] } });
+    assert.equal(calls[3][2].payment_type, 'Pay by card');
+    change({ target: { name: 'paymentMethodId', value: 'c'.repeat(32) } });
+    assert.equal(calls[4][2].payment_type, 'Direct debit');
+});
+
+test('a changed cart invalidates checkout even if the original quantity returns', () => {
+    const { hrd, calls } = hrdRecorder();
+    const window = { hrd, sessionStorage: hardal.memoryStorage() };
+    for (const [name, quantity] of [['begin_checkout', 1], ['view_cart', 2], ['view_cart', 1], ['begin_checkout', 1]]) {
+        const runtime = hardal.createRuntime({ window });
+        runtime.setConsent('granted');
+        runtime.enqueue({ name, payload: { items: [{ ...tee, quantity }] } });
+        runtime.flush();
+    }
+    assert.equal(calls.filter(c => c[1] === 'begin_checkout').length, 2);
+});
+
+test('off-canvas removal and re-add start a fresh checkout for identical items', () => {
+    const { hrd, calls } = hrdRecorder();
+    const window = { hrd, sessionStorage: hardal.memoryStorage() };
+    for (const name of ['begin_checkout', 'remove_from_cart', 'add_to_cart', 'begin_checkout']) {
+        const runtime = hardal.createRuntime({ window });
+        runtime.setConsent('granted');
+        runtime.enqueue({ name, payload: { items: [tee] } });
+        runtime.flush();
+    }
+    assert.equal(calls.filter(c => c[1] === 'begin_checkout').length, 2);
+});
+
+test('existing cart signal timestamps suppress immediate repeats on separate checkout entries', () => {
+    const { hrd, calls } = hrdRecorder();
+    const window = { hrd, sessionStorage: hardal.memoryStorage() };
+    function page(name, tier) {
+        const runtime = hardal.createRuntime({ window });
+        runtime.setConsent('granted');
+        runtime.enqueue({ name, payload: { items: [tee] } });
+        runtime.trackCheckoutSignal('add_shipping_info', 'shipping_tier', tier);
+    }
+    page('view_cart', 'Express');
+    page('begin_checkout', 'Express');
+    page('view_cart', 'Standard');
+    page('begin_checkout', 'Standard');
+    assert.deepEqual(calls.filter(c => c[0] === 'track').map(([, name, p]) => p.shipping_tier || name),
+        ['view_cart', 'Express', 'begin_checkout', 'view_cart', 'Standard', 'begin_checkout']);
+});
+
+test('deferred browser helper boots alone without CommonJS', () => {
+    const vm = require('node:vm');
+    const fs = require('node:fs');
+    const calls = [];
+    const browser = vm.createContext({
+        document: {
+            getElementById: id => id.endsWith('page-events') ? {
+                textContent: JSON.stringify({ events: [{ name: 'view_item', payload: {} }] })
+            } : null,
+            addEventListener() {}
+        },
+        hrd: { track: name => calls.push(name), consent() {} }
+    });
+    vm.runInContext(fs.readFileSync(require.resolve('../../src/Resources/public/hardal-analytics.js'), 'utf8'), browser);
+    assert.deepEqual(calls, ['view_item']);
+});
+
+for (const choice of ['unknown', 'denied', 'granted']) {
+    test('confirm reload keeps checkout data without replay under ' + choice + ' consent', () => {
+        const { hrd, calls } = hrdRecorder();
+        const events = [
+            { name: 'begin_checkout', payload: { currency: 'EUR', items: [tee], value: 100 } },
+            { name: 'add_shipping_info', dedupeKey: 'add_shipping_info:Standard', payload: { shipping_tier: 'Standard' } },
+            { name: 'add_payment_info', dedupeKey: 'add_payment_info:Invoice', payload: { payment_type: 'Invoice' } },
+            { name: 'login', payload: { method: 'Shopware' } }
+        ];
+        let reads = 0;
+        const runtime = hardal.boot({
+            hrd, performance: { getEntriesByType: () => [{ type: 'reload' }] },
+            get sessionStorage() {
+                reads++;
+                return hardal.memoryStorage();
+            }
+        }, {
+            cookie: choice === 'unknown' ? '' : 'hardal-analytics=' + (choice === 'granted' ? '1' : '0'),
+            getElementById: id => id.endsWith('page-events') ? { textContent: JSON.stringify({ events }) } : null,
+            addEventListener() {}
+        });
+        runtime.trackCheckoutSignal('add_payment_info', 'payment_type', 'Invoice');
+        runtime.trackCheckoutSignal('add_shipping_info', 'shipping_tier', 'Express');
+        assert.equal(reads, choice === 'granted' ? 1 : 0);
+        const tracked = calls.filter(c => c[0] === 'track');
+        assert.deepEqual(tracked.map(c => c[1]), ['login', 'add_shipping_info']);
+        assert.deepEqual(tracked[1][2], { ...events[0].payload, shipping_tier: 'Express' });
+    });
+}
+
+test('confirm redirect recovers a checkout queued before tracker readiness with granted consent', () => {
+    const { hrd, calls } = hrdRecorder();
+    const href = 'https://shop.example/checkout/confirm';
+    const sessionStorage = hardal.memoryStorage();
+    function page(tracker, tier) {
+        const events = [
+            { name: 'begin_checkout', payload: { items: [tee] } },
+            { name: 'add_shipping_info', dedupeKey: 'add_shipping_info:' + tier, payload: { shipping_tier: tier } },
+            { name: 'add_payment_info', dedupeKey: 'add_payment_info:Invoice', payload: { payment_type: 'Invoice' } }
+        ];
+        return hardal.boot({ hrd: tracker, sessionStorage, location: { href } }, {
+            cookie: 'hardal-analytics=1', referrer: tracker ? href : '',
+            getElementById: id => id.endsWith('page-events') ? { textContent: JSON.stringify({ events }) } : null,
+            addEventListener() {}
+        });
+    }
+    page(null, 'Standard').trackCheckoutSignal('add_shipping_info', 'shipping_tier', 'Express');
+    page(hrd, 'Express');
+    page(hrd, 'Express');
+    page(hrd, 'Pickup');
+    assert.deepEqual(calls.filter(c => c[0] === 'track').map(([, name, p]) => p.shipping_tier || p.payment_type || name),
+        ['begin_checkout', 'Express', 'Invoice', 'Pickup']);
 });

@@ -2,7 +2,7 @@
     "hardal-analytics": {
         "cookie": {
             "name": "Hardal Analytics",
-            "description": "Statistik-Cookie für Hardal. Bei Zustimmung kann Hardal ein Erstpartei-Identitäts-Cookie speichern. Bei Ablehnung bleibt die Messung anonym."
+            "description": "Shopware speichert Ihre Auswahl. Mit Ihrer Zustimmung kann der Hardal-Tracker ein Erstpartei-Identitäts-Cookie speichern. Bei Ablehnung bleibt die Messung anonym."
         }
     }
 }

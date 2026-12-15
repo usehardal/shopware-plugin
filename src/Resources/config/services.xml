@@ -3,7 +3,9 @@
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
            xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">
     <services>
-        <service id="Hardal\Analytics\Config\TrackingConfigFactory"/>
+        <service id="Hardal\Analytics\Config\TrackingConfigFactory">
+            <tag name="kernel.event_listener" event="Shopware\Core\System\SystemConfig\Event\BeforeSystemConfigChangedEvent" method="validateSave"/>
+        </service>
 
         <service id="Hardal\Analytics\Config\SystemConfigSalesChannelConfigSource">
             <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>

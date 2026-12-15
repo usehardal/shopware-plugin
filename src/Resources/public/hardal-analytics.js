@@ -12,6 +12,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
 
+    var SIGNAL_PREFIX = 'hardal-analytics:signal:';
     var COOKIE_NAME = 'hardal-analytics';
     var COOKIE_CONFIGURATION_UPDATE = 'CookieConfiguration_Update';
 
@@ -35,15 +36,13 @@
         var item = {
             item_id: itemId,
             item_name: (source && source.item_name) || '',
-            item_brand: (source && source.item_brand) || '',
-            item_category: (source && source.item_category) || '',
             price: roundMoney(source && source.price != null ? source.price : source && source.unitNet),
             quantity: qty
         };
         if (sku) {
             item.item_sku = sku;
         }
-        ['item_category2', 'item_category3', 'item_variant', 'item_url'].forEach(function (key) {
+        ['item_brand', 'item_category', 'item_category2', 'item_category3', 'item_variant', 'item_url'].forEach(function (key) {
             var value = source && source[key] != null ? String(source[key]).trim() : '';
             if (value) {
                 item[key] = value;
@@ -327,7 +326,18 @@
         }
 
         function dispatch(event) {
-            if (sent[event.dedupeKey]) {
+            var method = event.name === 'add_shipping_info' || event.name === 'add_payment_info';
+            if (method) {
+                var previous = sent[event.name];
+                var selection = event.payload.shipping_tier || event.payload.payment_type;
+                if (previous === selection) {
+                    return;
+                }
+                sent[event.name] = selection;
+                if (consent === 'granted' && !signalAllowed(window, event.dedupeKey, Date.now(), !!previous)) {
+                    return;
+                }
+            } else if (sent[event.dedupeKey]) {
                 return;
             }
             if (event.name === 'purchase') {
@@ -349,13 +359,10 @@
                 }
                 return;
             }
-            if ((event.name === 'add_shipping_info' || event.name === 'add_payment_info')
-                && consent === 'granted' && !signalAllowed(window, event.dedupeKey, Date.now())) {
-                sent[event.dedupeKey] = true;
-                return;
-            }
             window.hrd.track(event.name, event.payload);
-            sent[event.dedupeKey] = true;
+            if (!method) {
+                sent[event.dedupeKey] = true;
+            }
         }
 
         function consentStatus() {
@@ -416,12 +423,19 @@
                 consent = state;
                 applyConsent();
             },
-            enqueue: function (event) {
+            enqueue: function (event, repeatedConfirm) {
                 if (!event || typeof event.name !== 'string' || !event.payload) {
                     return;
                 }
                 if (event.name === 'begin_checkout' || event.name === 'view_cart') {
                     checkout = event.payload;
+                }
+                if (repeatedConfirm && event.name === 'begin_checkout') {
+                    return;
+                }
+                if (repeatedConfirm && (event.name === 'add_shipping_info' || event.name === 'add_payment_info')) {
+                    sent[event.name] = event.payload.shipping_tier || event.payload.payment_type;
+                    return;
                 }
                 queue.push({
                     name: event.name,
@@ -540,12 +554,12 @@
         }
     }
 
-    function signalAllowed(window, key, now) {
+    function signalAllowed(window, key, now, changed) {
         var storage = readStorage(window, 'sessionStorage') || memoryStorage();
-        var storageKey = 'hardal-analytics:signal:' + key;
+        var storageKey = SIGNAL_PREFIX + key;
         var raw = safeGet(storage, storageKey);
         var last = raw ? parseInt(raw, 10) : 0;
-        if (now - last < 2000) {
+        if (!changed && now - last < 2000) {
             return false;
         }
         safeSet(storage, storageKey, String(now));
@@ -652,14 +666,38 @@
                 return;
             }
             var label = input.getAttribute && input.getAttribute('data-hardal-label');
-            if (!label && input.id && document.querySelector) {
-                var labelNode = document.querySelector('label[for="' + input.id + '"]');
-                label = labelNode && labelNode.textContent ? labelNode.textContent.trim() : '';
+            if (!label && document.querySelector && /^[a-f0-9]{32}$/i.test(input.value)) {
+                var kind = shipping ? 'shipping' : 'payment';
+                var method = document.querySelector('meta[data-hardal-' + kind + '="' + input.value + '"]');
+                label = method && method.content;
+            }
+            var option = input.selectedOptions && input.selectedOptions[0];
+            if (!label && option) {
+                label = option.label || option.textContent;
+            }
+            if (!label) {
+                var labelNode = input.labels && input.labels[0];
+                if (!labelNode && input.id && document.querySelector) {
+                    labelNode = document.querySelector('label[for="' + input.id + '"]');
+                }
+                var nameNode = labelNode && labelNode.querySelector && labelNode.querySelector('strong, .payment-method-name, .shipping-method-name');
+                label = ((nameNode || labelNode || {}).textContent || '').trim();
+                if (!label && labelNode && labelNode.querySelector) {
+                    var logo = labelNode.querySelector('img[alt]');
+                    label = logo && logo.alt;
+                }
+            }
+            if (!label && input.getAttribute) {
+                label = input.getAttribute('aria-label') || input.getAttribute('title');
+            }
+            label = (label || input.value || '').trim().split(/\r?\n/)[0].trim();
+            if (/^[a-f0-9-]{32,36}$/i.test(label)) {
+                return;
             }
             runtime.trackCheckoutSignal(
                 shipping ? 'add_shipping_info' : 'add_payment_info',
                 shipping ? 'shipping_tier' : 'payment_type',
-                label || input.value || ''
+                label
             );
         }, true);
     }
@@ -944,8 +982,45 @@
         window.__hardalAnalyticsRuntime = runtime;
         runtime.setIdentifyEnabled(config.identifyEnabled);
         runtime.setConsent(consent);
-        readPageEvents(document).forEach(function (event) {
-            runtime.enqueue(event);
+        // Shopware reloads or redirects back to confirm after a method change.
+        // Keep the new cart and selections for subsequent changes without replaying the page.
+        var navigation = window.performance && window.performance.getEntriesByType
+            && window.performance.getEntriesByType('navigation')[0];
+        var reload = navigation && navigation.type === 'reload';
+        var repeatedConfirm = reload || (document.referrer && window.location
+            && document.referrer.split(/[?#]/)[0] === window.location.href.split(/[?#]/)[0]);
+        var events = readPageEvents(document);
+        var missing = [];
+        if (repeatedConfirm && !reload && consent === 'granted') {
+            // A redirect can discard the queue before tracker startup. Consult only
+            // the existing method timestamps, without creating a checkout marker.
+            var seen = false;
+            for (var i = 0; i < events.length; i++) {
+                var step = events[i];
+                if (!step || !step.dedupeKey || (step.name !== 'add_shipping_info' && step.name !== 'add_payment_info')) {
+                    continue;
+                }
+                var storage = readStorage(window, 'sessionStorage');
+                if (!storage) {
+                    break;
+                }
+                try {
+                    if (storage.getItem(SIGNAL_PREFIX + step.dedupeKey)) {
+                        seen = true;
+                    } else {
+                        missing.push(step.name);
+                    }
+                } catch (error) {
+                    missing = [];
+                    break;
+                }
+            }
+            if (!seen && missing.length) {
+                missing.push('begin_checkout');
+            }
+        }
+        events.forEach(function (event) {
+            runtime.enqueue(event, repeatedConfirm && event && missing.indexOf(event.name) === -1);
         });
         bindAddToCart(document, runtime);
         bindConsent(window, document, runtime, config);

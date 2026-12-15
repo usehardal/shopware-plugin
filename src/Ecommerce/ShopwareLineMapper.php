@@ -195,6 +195,13 @@ final class ShopwareLineMapper
         if ($categories === [] && isset($extra['category']) && is_string($extra['category']) && $extra['category'] !== '') {
             $categories = [$extra['category']];
         }
+        if ($categories === [] && is_string($payload['categoryName'] ?? null)) {
+            $categories[] = $payload['categoryName'];
+        }
+        $brand = $extra['brand'] ?? '';
+        if ($brand === '' && is_string($payload['manufacturerName'] ?? null)) {
+            $brand = $payload['manufacturerName'];
+        }
         $unitNet = NetPrice::unit($price->getUnitPrice(), $tax, $priceQuantity, $taxState);
         $listUnit = null;
         $listPrice = $price->getListPrice();
@@ -215,9 +222,9 @@ final class ShopwareLineMapper
             'item_category' => (string) ($categories[0] ?? ''),
             'item_category2' => (string) ($categories[1] ?? ''),
             'item_category3' => (string) ($categories[2] ?? ''),
-            'item_brand' => (string) ($extra['brand'] ?? ''),
+            'item_brand' => (string) $brand,
             'item_variant' => $this->variantFromPayload($payload, (string) ($extra['variant'] ?? '')),
-            'item_url' => (string) ($extra['url'] ?? ''),
+            'item_url' => (string) ($extra['url'] ?? ($type === LineItem::PRODUCT_LINE_ITEM_TYPE ? $this->productUrl((string) $referencedId) : '')),
             'discount' => NetPrice::unitDiscount($price->getUnitPrice(), $unitNet, $listUnit, $taxState),
             'coupon' => trim((string) ($payload['code'] ?? '')),
         ];

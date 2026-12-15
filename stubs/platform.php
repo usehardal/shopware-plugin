@@ -592,9 +592,15 @@ namespace Shopware\Core\System\Country {
 }
 
 namespace Shopware\Core\Checkout\Customer\Event {
-    class CustomerLoginEvent {}
+    class CustomerLoginEvent
+    {
+        public function getCustomer(): \Shopware\Core\Checkout\Customer\CustomerEntity
+        {
+            return new \Shopware\Core\Checkout\Customer\CustomerEntity();
+        }
+    }
 
-    class CustomerRegisterEvent {}
+    class CustomerRegisterEvent extends CustomerLoginEvent {}
 }
 
 namespace Shopware\Storefront\Page {
@@ -688,4 +694,23 @@ namespace Shopware\Core\Content\Cookie\Event {
             return new \Shopware\Core\System\SalesChannel\SalesChannelContext();
         }
     }
+}
+
+namespace Shopware\Core\System\SystemConfig\Event {
+    class BeforeSystemConfigChangedEvent
+    {
+        public function __construct(private string $key, private mixed $value, ?string $salesChannelId) {}
+
+        public function getKey(): string { return $this->key; }
+
+        public function getValue(): mixed { return $this->value; }
+    }
+}
+
+namespace Symfony\Component\HttpKernel\Exception {
+    class BadRequestHttpException extends \RuntimeException {}
+}
+
+namespace Shopware\Storefront\Page\Checkout\Offcanvas {
+    class OffcanvasCartPageLoadedEvent extends \Shopware\Storefront\Page\Product\ProductPageLoadedEvent {}
 }

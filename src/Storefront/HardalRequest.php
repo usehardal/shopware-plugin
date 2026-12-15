@@ -14,6 +14,8 @@ final class HardalRequest
 
     public const VIEW_ITEM = 'hardal_analytics.view_item';
 
+    public const CART_PRODUCTS = 'hardal_analytics.cart_products';
+
     public const VIEW_CART = 'hardal_analytics.view_cart';
 
     public const BEGIN_CHECKOUT = 'hardal_analytics.begin_checkout';

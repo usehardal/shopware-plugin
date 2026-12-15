@@ -113,7 +113,12 @@ final class HardalTwigExtension extends AbstractExtension
             return '';
         }
 
-        $mapped = (new ShopwareLineMapper($this->router))->fromCartLineItem($lineItem, $context->getTaxState(), []);
+        $products = $request->attributes->get(HardalRequest::CART_PRODUCTS);
+        $mapped = (new ShopwareLineMapper($this->router))->fromCartLineItem(
+            $lineItem,
+            $context->getTaxState(),
+            is_array($products) ? $products : []
+        );
         if ($mapped === null || ($mapped['type'] ?? '') !== LineItem::PRODUCT_LINE_ITEM_TYPE) {
             return '';
         }
@@ -196,6 +201,7 @@ final class HardalTwigExtension extends AbstractExtension
 
         $data['item_list_id'] = (string) ($listing['item_list_id'] ?? '');
         $data['item_list_name'] = (string) ($listing['item_list_name'] ?? '');
+        $data['item'] += $listing['fallback'] ?? [];
         $data['item']['index'] = (int) $indexMap[$product->getId()];
 
         return $data;

@@ -21,8 +21,6 @@ final class ItemObject
         $item = [
             'item_id' => $itemId,
             'item_name' => (string) ($source['item_name'] ?? ''),
-            'item_brand' => (string) ($source['item_brand'] ?? ''),
-            'item_category' => (string) ($source['item_category'] ?? ''),
             'price' => Money::round((float) ($source['price'] ?? $source['unitNet'] ?? 0)),
             'quantity' => max(1, $quantity),
         ];
@@ -31,7 +29,7 @@ final class ItemObject
             $item['item_sku'] = $sku;
         }
 
-        foreach (['item_category2', 'item_category3', 'item_variant', 'item_url'] as $key) {
+        foreach (['item_brand', 'item_category', 'item_category2', 'item_category3', 'item_variant', 'item_url'] as $key) {
             $value = trim((string) ($source[$key] ?? ''));
             if ($value !== '') {
                 $item[$key] = $value;

@@ -28,7 +28,7 @@ There is no Hardal account link and no OAuth. Compatible with Shopware 6.5, 6.6,
 
 2. In the Administration, open **Extensions → My extensions → Upload extension** and upload the zip.
 3. Install the plugin, then activate it.
-4. Open **Hardal Analytics → Configure**. Pick the sales channel at the top of the settings and save. Repeat for each sales channel that should track.
+4. On the Hardal Analytics card, open **…** → **Configure** in Shopware 6.5 or use the **Configure** link where shown (6.7). Pick the sales channel at the top of the settings and save. Repeat for each sales channel that should track.
 
 Uninstall keeps the settings unless you choose to remove the plugin data. Removing that data deletes every `HardalAnalytics.config.*` row, including sales-channel overrides, and the order custom field set `hardal_analytics_order`.
 
@@ -45,7 +45,7 @@ If the theme already contains a Hardal `<script src="…/tracker.js">`, remove t
 | SPA tracking | No | on | Writes `data-spa`. On tracks History API and hash route changes. |
 | Identify logged-in customers | No | off | After statistics consent is granted, calls `hrd.identify` for a signed-in customer. |
 
-**Nothing is output on the Storefront until Tracking domain, Tenant ID, and Source ID are all valid.** The Administration never receives the tracker tag.
+**Nothing is output on the Storefront until Tracking domain, Tenant ID, and Source ID are all valid.** The Administration never receives the tracker tag. With the plugin active, saving an invalid origin or UUID returns a configuration error. If Shopware shows a generic save error, check these three fields. Clear channel overrides through inheritance.
 
 Shopware resolves the config for the sales channel of the current request. Two sales channels with different values send to different tenants and sources.
 
@@ -64,7 +64,7 @@ Hardal appears under **Statistics** in Shopware’s own cookie manager for confi
 - Before a choice, `hrd.consentStatus().data.consent` is `unknown`. Events can still be sent anonymously.
 - Shopware sets `hardal-analytics=1` for acceptance. A saved preference (`cookie-preference=1`) without the Hardal entry means the visitor declined it.
 - The helper listens for `CookieConfiguration_Update` and applies changes without a reload. It calls `hrd.consent` only for a known choice that differs from the tracker’s status. Only `"granted"` enables identification and browser markers.
-- The plugin writes no cookies. Before approval it keeps its queue and duplicate checks in memory and leaves local and session storage untouched.
+- Shopware saves the consent choice. The plugin itself sets no cookies. With permission, the Hardal tracker may set a first-party identity cookie. Before approval it keeps its queue and duplicate checks in memory and leaves local and session storage untouched.
 
 The helper checks the page URL, fragment and referrer before starting Virgo. Password recovery and credential parameters such as `hash`, `token`, `secure_key`, `password`, `email`, `id_customer` and `id_cart` block startup. Links containing credential parameters disable automatic tracking on that page. Hardal sets `Cache-Control: private, no-store` only when the page includes queued login or sign-up events, cart events, checkout steps or a purchase. Search results and signed-in browsing otherwise retain Shopware’s cache policy.
 
@@ -101,13 +101,15 @@ Item prices and `value` are **without tax and without shipping**. Gross prices h
 | `add_shipping_info` | Confirm page, and when the shipping method changes | `currency`, `value`, optional `coupon`, `shipping_tier`, `items` |
 | `add_payment_info` | Confirm page, and when the payment method changes | `currency`, `value`, optional `coupon`, `payment_type`, `items` |
 | `purchase` | Checkout finish page, once per order | `transaction_id` (order number), `value` (items total without shipping or tax), `currency`, `tax`, `shipping`, optional `coupon`, `items` |
-| `login` / `sign_up` | Customer login or registration | `{ method: "Shopware" }` |
+| `login` / `sign_up` | Account form login or registration only, excluding guests and automatic login after registration | `{ method: "Shopware" }` |
 
-Each item uses the Hardal item object: `item_id`, `item_name`, `item_brand`, `item_category` plus `item_category2` and `item_category3` when the category path has them, `item_variant`, `item_sku`, `item_url`, discounted net `price`, `discount` when a list price is higher, `quantity`, and `index` on lists.
+Empty optional brand and category fields are omitted. Category listings use the navigation category when the product has no category path. Each item uses the Hardal item object: `item_id`, `item_name`, `item_brand`, `item_category` plus `item_category2` and `item_category3` when the category path has them, `item_variant`, `item_sku`, `item_url`, discounted net `price`, `discount` when a list price is higher, `quantity`, and `index` on lists.
 
 `add_to_cart` listens in the capture phase for Storefront forms marked `data-add-to-cart` and for posts to `checkout/line-item/add`. That is the submit the Add to cart plugin uses before it opens the off-canvas cart. Listing buttons exist only when **Settings → Products → Allow purchase from product list** is on. Changing a quantity in the off-canvas cart is not an `add_to_cart`.
 
 Shopware sets the order custom field `hardal_purchase_tracked` on the first finish page render and omits the purchase payload on subsequent renders. With consent, the browser also saves purchase and order guard markers in session and local storage and short-lived shipping and payment timestamps in session storage.
+
+On a browser reload or a return from the same confirm URL path, the helper skips the three initial checkout events. It still tracks changes made on the page. On same-path redirects with consent, missing method timestamps allow the helper to retry steps lost during tracker startup. These timestamps are shared across checkouts in the tab, so recovery is best effort. A redirect without a referrer or reload signal can look like a new checkout. Without usable timestamps, a redirect before tracker startup can lose events. Custom method controls should provide a readable label or `data-hardal-label` when the confirm page has no method list. The helper skips unlabelled UUIDs.
 
 ### Promotions
 
@@ -154,7 +156,7 @@ Use the same tenant and source saved in Shopware.
 2. Open a product. Confirm one `view_item`.
 3. Add it from the product page, from a listing, and from an add-to-cart form in the off-canvas cart. Confirm one `add_to_cart` each, with the right item and quantity.
 4. Open the cart and checkout confirm. Confirm `view_cart`, `begin_checkout`, `add_shipping_info`, and `add_payment_info`.
-5. Place a test order. In **Commerce**, confirm one `purchase` with the order number, currency, items, tax, shipping, and a value that excludes shipping and tax. Reload the finish page and confirm there is no second `purchase`.
+5. Place a test order. In **Engagement → Events**, confirm one `purchase` with the order number, currency, items, tax, shipping, and a value that excludes shipping and tax. Reload the finish page and confirm there is no second `purchase`.
 6. Decline statistics cookies and confirm `hrd.consentStatus().data.consent` is `denied`. Accept them and confirm it becomes `granted` without a reload. If a customer is signed in and identify is on, confirm `hrd.identify` ran only after that grant.
 7. With two sales channels configured differently, confirm each storefront sends its own tenant and source. Warm the same page with an accepting browser and revisit it in a fresh profile to verify consent isolation.
 8. Filter a listing and click a product. Check the updated impression and selection. Scroll a marked banner into view and click it to verify both promotion events.

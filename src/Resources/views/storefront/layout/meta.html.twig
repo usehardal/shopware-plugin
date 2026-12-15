@@ -5,5 +5,13 @@
     {% set hardalMarkup = hardal_storefront_markup(asset('bundles/hardalanalytics/hardal-analytics.js'), path('frontend.hardal.identify')) %}
     {% if hardalMarkup %}
         {{ hardalMarkup|raw }}
+        {% if app.request.attributes.get('_route') == 'frontend.checkout.confirm.page' %}
+            {% for method in page.paymentMethods|default([]) %}
+                <meta name="hardal-payment" data-hardal-payment="{{ method.id }}" content="{{ method.translated.name|default(method.name) }}">
+            {% endfor %}
+            {% for method in page.shippingMethods|default([]) %}
+                <meta name="hardal-shipping" data-hardal-shipping="{{ method.id }}" content="{{ method.translated.name|default(method.name) }}">
+            {% endfor %}
+        {% endif %}
     {% endif %}
 {% endblock %}

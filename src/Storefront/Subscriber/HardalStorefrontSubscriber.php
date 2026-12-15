@@ -23,6 +23,7 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Shopware\Storefront\Page\Checkout\Cart\CheckoutCartPageLoadedEvent;
 use Shopware\Storefront\Page\Checkout\Confirm\CheckoutConfirmPageLoadedEvent;
 use Shopware\Storefront\Page\Checkout\Finish\CheckoutFinishPageLoadedEvent;
+use Shopware\Storefront\Page\Checkout\Offcanvas\OffcanvasCartPageLoadedEvent;
 use Shopware\Storefront\Page\Product\ProductPageLoadedEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -60,6 +61,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             ProductPageLoadedEvent::class => 'onProductPage',
             ProductListingResultEvent::class => 'onListing',
             ProductSearchResultEvent::class => 'onListing',
+            OffcanvasCartPageLoadedEvent::class => 'onCart',
             CheckoutCartPageLoadedEvent::class => 'onCart',
             CheckoutConfirmPageLoadedEvent::class => 'onCheckoutConfirm',
             CheckoutFinishPageLoadedEvent::class => 'onCheckoutFinish',
@@ -111,6 +113,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         $navigationId = $request->attributes->get('navigationId');
         $isSearch = $term !== '' || str_contains($route, 'search');
 
+        $fallback = [];
         if ($isSearch && $term !== '') {
             $listId = 'search';
             $listName = $term;
@@ -120,7 +123,14 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             }
         } elseif (is_string($navigationId) && $navigationId !== '') {
             $listId = $navigationId;
-            $listName = $this->categoryLabel($navigationId, $context);
+            $category = trim($this->categoryLabel($navigationId, $context));
+            $listName = $category !== '' ? $category : 'Category';
+            if (!$isSearch && $category !== '') {
+                $fallback = ['item_category' => $category];
+                foreach ($items as $position => $item) {
+                    $items[$position] = $item + $fallback;
+                }
+            }
         } else {
             $listId = 'listing';
             $listName = 'Products';
@@ -129,6 +139,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         $request->attributes->set(HardalRequest::LISTING, [
             'item_list_id' => $listId,
             'item_list_name' => $listName,
+            'fallback' => $fallback,
             'index' => $index,
         ]);
 
@@ -138,13 +149,20 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         }
     }
 
-    public function onCart(CheckoutCartPageLoadedEvent $event): void
+    public function onCart(CheckoutCartPageLoadedEvent|OffcanvasCartPageLoadedEvent $event): void
     {
         $context = $event->getSalesChannelContext();
+        $items = $event->getPage()->getCart()->getLineItems();
+        $products = $this->enrich($this->productIds($items), $context);
+        $event->getRequest()->attributes->set(HardalRequest::CART_PRODUCTS, $products);
+        if ($event instanceof OffcanvasCartPageLoadedEvent) {
+            return;
+        }
+
         $payload = $this->events->fromLines(
             'view_cart',
             $context->getCurrency()->getIsoCode(),
-            $this->mapLines($event->getPage()->getCart()->getLineItems(), $context)
+            $this->mapLines($items, $context, $products)
         );
         if ($payload !== null) {
             $event->getRequest()->attributes->set(HardalRequest::VIEW_CART, $payload);
@@ -212,18 +230,22 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
 
     public function onRegister(CustomerRegisterEvent $event): void
     {
-        $this->queueAuth('sign_up');
+        $this->queueAuth('sign_up', $event->getCustomer()->getGuest());
     }
 
     public function onLogin(CustomerLoginEvent $event): void
     {
-        $this->queueAuth('login');
+        $this->queueAuth('login', $event->getCustomer()->getGuest());
     }
 
-    private function queueAuth(string $name): void
+    private function queueAuth(string $name, bool $guest): void
     {
         $request = $this->requestStack->getCurrentRequest();
         if ($request === null || !$request->hasSession()) {
+            return;
+        }
+
+        if ($guest || ($name === 'login' && $request->attributes->get('_route') !== 'frontend.account.login')) {
             return;
         }
 
@@ -249,12 +271,13 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
 
     /**
      * @param iterable<mixed> $lineItems
+     * @param array<string, array<string, mixed>>|null $enrichment
      *
      * @return list<array<string, mixed>>
      */
-    private function mapLines(iterable $lineItems, SalesChannelContext $context): array
+    private function mapLines(iterable $lineItems, SalesChannelContext $context, ?array $enrichment = null): array
     {
-        $enrichment = $this->enrich($this->productIds($lineItems), $context);
+        $enrichment ??= $this->enrich($this->productIds($lineItems), $context);
         $lines = [];
         foreach ($lineItems as $lineItem) {
             if ($lineItem instanceof LineItem) {
@@ -336,16 +359,16 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         try {
             $category = $this->categories->search(new Criteria([$categoryId]), $context->getContext())->first();
         } catch (Throwable) {
-            return 'Category';
+            return '';
         }
 
         if (!$category instanceof CategoryEntity) {
-            return 'Category';
+            return '';
         }
 
         $name = $category->getTranslation('name');
 
-        return is_string($name) && $name !== '' ? $name : 'Category';
+        return is_string($name) && $name !== '' ? $name : '';
     }
 
     private function translatedLabel(object $entity): string
