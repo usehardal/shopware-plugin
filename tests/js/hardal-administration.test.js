@@ -13,10 +13,33 @@ test('Shopware 6.7 loads the same admin script as 6.5 and 6.6', () => {
     ]);
 });
 
-function notify(message, namespace = 'HardalAnalytics') {
+function administration(version = '6.7') {
+    const growlNotifications = {};
+    const store = { growlNotifications };
+    function remove({ uuid }) {
+        delete growlNotifications[uuid];
+    }
     const notifications = [];
-    const component = { namespace };
+    const component = { namespace: 'HardalAnalytics' };
+    if (version === '6.7') {
+        store.removeGrowlNotification = remove;
+    } else {
+        component.$store = {
+            state: { notification: store },
+            commit(name, notification) {
+                assert.equal(name, 'notification/removeGrowlNotification');
+                remove(notification);
+            },
+        };
+    }
     const Shopware = {
+        Store: version === '6.5' ? undefined : {
+            get(name) {
+                assert.equal(version, '6.7');
+                assert.equal(name, 'notification');
+                return store;
+            },
+        },
         Component: {
             override(name, options) {
                 assert.equal(name, 'sw-extension-config');
@@ -29,12 +52,23 @@ function notify(message, namespace = 'HardalAnalytics') {
                 return { methods: { createNotificationError(config) {
                     assert.equal(this, component);
                     notifications.push(config);
+                    const uuid = 'toast-' + notifications.length;
+                    growlNotifications[uuid] = { ...config, uuid };
                 } } };
             },
         },
     };
     vm.runInNewContext(fs.readFileSync(path.join(admin, 'js/hardal-analytics.js'), 'utf8'), { Shopware });
-    component.createNotificationError({ message, title: 'Error' });
+    function show(message) {
+        component.createNotificationError({ message, title: 'Error' });
+    }
+    return { component, show, notifications, growlNotifications };
+}
+
+function notify(message, namespace = 'HardalAnalytics') {
+    const { component, show, notifications } = administration();
+    component.namespace = namespace;
+    show(message);
     assert.equal(notifications.length, 1);
     assert.equal(notifications[0].title, 'Error');
     return notifications[0].message;
@@ -66,3 +100,22 @@ test('missing, unsafe and unrelated errors keep the original notification', () =
     const error = failure('Invalid Hardal Source ID. Enter a UUID.');
     assert.equal(notify(error, 'AnotherPlugin'), error);
 });
+
+for (const version of ['6.5', '6.6', '6.7']) {
+    test(`Shopware ${version} replaces only the previous Hardal validation toast`, () => {
+        const { component, show, growlNotifications } = administration(version);
+        const tenant = failure('Invalid Hardal Tenant ID. Enter a UUID.');
+        const source = 'Invalid Hardal Source ID. Enter a UUID.';
+        show(tenant);
+        show('Network error');
+        component.namespace = 'AnotherPlugin';
+        show(tenant);
+        assert.equal(Object.keys(growlNotifications).length, 3);
+
+        component.namespace = 'HardalAnalytics';
+        show(failure(source));
+        show(failure(source));
+        assert.deepEqual(Object.keys(growlNotifications), ['toast-2', 'toast-3', 'toast-5']);
+        assert.equal(growlNotifications['toast-5'].message, source);
+    });
+}
