@@ -53,18 +53,18 @@ Shopware resolves the config for the sales channel of the current request. Two s
 
 ## Tracker
 
-Shopware renders one standard asynchronous `tracker.js` script tag with the configured tenant, source, auto-track and SPA settings. Links on the page never change these settings. The deferred helper reports Shopware’s choice with `hrd.consent` when the tracker is ready. Automatic events can start before that call.
+Shopware renders a small inline loader that adds one asynchronous `tracker.js` script with the configured tenant, source, auto-track and SPA settings. Links on the page never change these settings. The loader reads Shopware’s saved choice in the browser and starts the tracker with it as `data-consent`, so the first `page_view` already carries it. The deferred helper reports later changes with `hrd.consent`.
 
 With auto-track on, the tracker sends `page_view`, `scroll` with `percent`, and `outbound_click` with `linkUrl` and `linkDomain`.
 
 ## Cookie consent and privacy
 
-Hardal appears under **Statistics** in Shopware’s own cookie manager for configured sales channels. The helper reads the Shopware choice in the browser. The server never inserts a consent value into HTML.
+Hardal appears under **Statistics** in Shopware’s own cookie manager for configured sales channels. The loader and the helper read the Shopware choice in the browser. The server never inserts a consent value into HTML, so the page is the same for every visitor and stays safe for shared caches.
 
 - Before a choice, `hrd.consentStatus().data.consent` is `unknown`. Events can still be sent anonymously.
 - Shopware sets `hardal-analytics=1` for acceptance. A saved preference (`cookie-preference=1`) without the Hardal entry means the visitor declined it.
 - The helper listens for `CookieConfiguration_Update` and applies changes without a reload. It calls `hrd.consent` only for a known choice that differs from the tracker’s status. Only `"granted"` enables identification.
-- Known cost: the tag starts every page with consent `unknown`, so for a visitor with a saved choice the helper calls `hrd.consent` on every page view. That is one extra request and one `consent_*` event per page view.
+- For a visitor with a saved choice, the loader starts the tracker with that choice (`granted` or `denied`), so page views carry it from the start and the helper sends no extra `consent_*` event on each page.
 - Shopware saves the consent choice. The plugin sets no cookies and uses neither local nor session storage. With permission, the tracker may set its own first-party identity cookie.
 
 On a fresh render, Shopware omits the tracker on password recovery pages and when the request or referrer has credential parameters such as `hash`, `token` or `email`. The helper also checks the browser URL, fragment and referrer and limits itself to consent reporting on sensitive pages. The server cannot see fragments, and cached pages may bypass server checks. The helper cannot stop the standard script’s automatic events. Keep sensitive data out of URLs and outbound links.
