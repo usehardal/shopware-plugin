@@ -74,11 +74,11 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         $markupA = $renderer->render($channelA, [], '/bundles/hardalanalytics/hardal-analytics.js', true);
         $markupB = $renderer->render($channelB, [], '/bundles/hardalanalytics/hardal-analytics.js', true);
 
-        self::assertStringContainsString('data-tenant-id="11111111-0000-4000-8000-aaaaaaaaaaaa"', $markupA);
-        self::assertStringContainsString('data-source-id="22222222-0000-4000-8000-aaaaaaaaaaaa"', $markupA);
+        self::assertStringContainsString('"tenantId":"11111111-0000-4000-8000-aaaaaaaaaaaa"', $markupA);
+        self::assertStringContainsString('"sourceId":"22222222-0000-4000-8000-aaaaaaaaaaaa"', $markupA);
         self::assertStringNotContainsString('11111111-0000-4000-8000-bbbbbbbbbbbb', $markupA);
-        self::assertStringContainsString('data-tenant-id="11111111-0000-4000-8000-bbbbbbbbbbbb"', $markupB);
-        self::assertStringContainsString('data-source-id="22222222-0000-4000-8000-bbbbbbbbbbbb"', $markupB);
+        self::assertStringContainsString('"tenantId":"11111111-0000-4000-8000-bbbbbbbbbbbb"', $markupB);
+        self::assertStringContainsString('"sourceId":"22222222-0000-4000-8000-bbbbbbbbbbbb"', $markupB);
         self::assertStringNotContainsString('11111111-0000-4000-8000-aaaaaaaaaaaa', $markupB);
         self::assertSame('', $renderer->render($channelC, [], '/bundles/hardalanalytics/hardal-analytics.js', true));
     }
@@ -112,7 +112,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         $src = '/bundles/hardalanalytics/hardal-analytics.js';
         $html = $twig->renderMarkup($src);
         self::assertStringContainsString('tracker.js', $html);
-        self::assertStringNotContainsString('consent', $html);
+        self::assertStringNotContainsString('data-consent=', $html);
         foreach (['1', '0'] as $choice) {
             $request->cookies->set(HardalCookieRegistrar::COOKIE_NAME, $choice);
             self::assertSame($html, $twig->renderMarkup($src));
@@ -200,6 +200,60 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         self::assertSame($private, $request->attributes->get(HardalRequest::PRIVATE_MARKUP, false));
     }
 
+    /**
+     * @return iterable<string, array{string, string|null}>
+     */
+    public static function storedConsent(): iterable
+    {
+        yield 'no choice' => ['', null];
+        yield 'statistics accepted' => ['session-=abc; cookie-preference=1; hardal-analytics=1', 'granted'];
+        yield 'statistics declined' => ['cookie-preference=1; session-=abc', 'denied'];
+        yield 'hardal entry off' => ['hardal-analytics=0', 'denied'];
+        yield 'other cookie with the same suffix' => ['x-hardal-analytics=1', null];
+    }
+
+    #[DataProvider('storedConsent')]
+    public function testLoaderStartsTheTrackerWithTheStoredConsent(string $cookie, ?string $expected): void
+    {
+        $config = (new TrackingConfigFactory())->fromArray([
+            'trackingDomain' => 'https://track.example.com',
+            'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
+            'autoTrack' => true,
+            'spaTracking' => false,
+        ]);
+        $html = (new TrackerMarkupRenderer())->render($config, [], '/bundles/hardalanalytics/hardal-analytics.js', true);
+        self::assertSame(1, preg_match('#<script id="hardal-analytics-loader">(.*?)</script>#s', $html, $match));
+
+        $harness = 'var inserted=[],attrs={};'
+            . 'var current={parentNode:{insertBefore:function(n,ref){inserted.push(n);}},nextSibling:null};'
+            . 'var document={cookie:' . json_encode($cookie) . ',currentScript:current,'
+            . 'createElement:function(){return {setAttribute:function(k,v){attrs[k]=v;}};}};'
+            . $match[1]
+            . 'var s=inserted[0];'
+            . 'process.stdout.write(JSON.stringify({count:inserted.length,src:s.src,id:s.id,async:s.async,attrs:attrs}));';
+        $output = shell_exec('node -e ' . escapeshellarg($harness));
+        self::assertIsString($output, 'node must be on PATH to run the loader');
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+
+        $attrs = [
+            'data-tenant-id' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
+            'data-source-id' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
+            'data-auto-track' => 'true',
+            'data-spa' => 'false',
+        ];
+        if ($expected !== null) {
+            $attrs['data-consent'] = $expected;
+        }
+        self::assertSame([
+            'count' => 1,
+            'src' => 'https://track.example.com/tracker.js',
+            'id' => 'hardal-analytics-tracker',
+            'async' => true,
+            'attrs' => $attrs,
+        ], $result);
+    }
+
     public function testRendererOutputsOneTrackerOnlyWhenStorefrontConfigIsValid(): void
     {
         $config = (new TrackingConfigFactory())->fromArray([
@@ -236,13 +290,13 @@ final class SalesChannelAndOutputGuardTest extends TestCase
             true
         );
 
-        self::assertSame(1, preg_match_all('#<script async src="https://track\.example\.com/tracker\.js"#', $html));
-        self::assertSame(1, substr_count($html, 'id="hardal-analytics-tracker"'));
-        self::assertStringContainsString('data-auto-track="false"', $html);
-        self::assertStringContainsString('data-spa="true"', $html);
-        self::assertStringNotContainsString('data-consent', $html);
-        self::assertStringContainsString('data-tenant-id="11111111-0000-4000-8000-aaaaaaaaaaaa"', $html);
-        self::assertStringContainsString('data-source-id="22222222-0000-4000-8000-aaaaaaaaaaaa"', $html);
+        self::assertSame(1, substr_count($html, 'id="hardal-analytics-loader"'));
+        self::assertSame(1, substr_count($html, 'https:\/\/track.example.com\/tracker.js'));
+        self::assertStringContainsString('"autoTrack":"false"', $html);
+        self::assertStringContainsString('"spa":"true"', $html);
+        self::assertStringNotContainsString('data-consent=', $html);
+        self::assertStringContainsString('"tenantId":"11111111-0000-4000-8000-aaaaaaaaaaaa"', $html);
+        self::assertStringContainsString('"sourceId":"22222222-0000-4000-8000-aaaaaaaaaaaa"', $html);
         self::assertStringNotContainsString('<script>alert', $html);
         self::assertStringContainsString('\u003C', $html);
         self::assertStringContainsString('src="/bundles/hardalanalytics/hardal-analytics.js?v=1"', $html);
@@ -255,7 +309,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         self::assertStringContainsString('src="http://127.0.0.1:8080/bundles/hardalanalytics/hardal-analytics.js"', $httpShop);
 
         $cdn = $renderer->render($config, [], 'https://cdn.example.com/bundles/hardalanalytics/hardal-analytics.js', true);
-        self::assertStringNotContainsString('data-consent', $cdn);
+        self::assertStringNotContainsString('data-consent=', $cdn);
         self::assertStringNotContainsString('id="hardal-analytics-page-events"', $cdn);
 
         self::assertSame('', $renderer->render($config, $events, '/bundles/hardalanalytics/hardal-analytics.js', false));

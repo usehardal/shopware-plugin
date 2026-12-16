@@ -7,6 +7,19 @@ use JsonException;
 
 final class TrackerMarkupRenderer
 {
+    // Same rule as consentFromUpdate in hardal-analytics.js: hardal-analytics=1 grants; =0, or saved
+    // preferences without the Hardal entry, deny; anything else leaves the tracker's default.
+    private const LOADER = '(function(d,c){'
+        . 'var k=" "+d.cookie+";",v=k.indexOf(" hardal-analytics=1;")>-1?"granted"'
+        . ':k.indexOf(" hardal-analytics=0;")>-1||k.indexOf(" cookie-preference=1;")>-1?"denied":"",'
+        . 's=d.createElement("script"),p=d.currentScript;'
+        . 's.async=true;s.src=c.src;s.id="hardal-analytics-tracker";'
+        . 's.setAttribute("data-tenant-id",c.tenantId);s.setAttribute("data-source-id",c.sourceId);'
+        . 's.setAttribute("data-auto-track",c.autoTrack);s.setAttribute("data-spa",c.spa);'
+        . 'if(v){s.setAttribute("data-consent",v);}'
+        . 'p&&p.parentNode?p.parentNode.insertBefore(s,p.nextSibling):d.head.appendChild(s);'
+        . '})(document,__CONFIG__);';
+
     /**
      * @param list<array<string, mixed>> $events
      * @param array{userId: string, traits: array<string, string>}|null $identity
@@ -22,12 +35,21 @@ final class TrackerMarkupRenderer
             return '';
         }
 
-        $html = '<script async src="' . $this->escape($config->trackerSrc()) . '"'
-            . ' data-tenant-id="' . $this->escape($config->tenantId) . '"'
-            . ' data-source-id="' . $this->escape($config->sourceId) . '"'
-            . ' data-auto-track="' . ($config->autoTrack ? 'true' : 'false') . '"'
-            . ' data-spa="' . ($config->spaTracking ? 'true' : 'false') . '"'
-            . ' id="hardal-analytics-tracker"></script>';
+        $tracker = $this->encodeJson([
+            'src' => $config->trackerSrc(),
+            'tenantId' => $config->tenantId,
+            'sourceId' => $config->sourceId,
+            'autoTrack' => $config->autoTrack ? 'true' : 'false',
+            'spa' => $config->spaTracking ? 'true' : 'false',
+        ]);
+        if ($tracker === null) {
+            return '';
+        }
+
+        // The HTML stays the same for every visitor so shared caches remain safe. The loader reads
+        // Shopware's stored choice in the browser and passes it as data-consent, so the tracker's
+        // first page_view already carries it.
+        $html = '<script id="hardal-analytics-loader">' . str_replace('__CONFIG__', $tracker, self::LOADER) . '</script>';
 
         $encodedEvents = $this->encodeEvents($events, $config->identifyEnabled ? $identity : null);
         if ($encodedEvents !== null) {
