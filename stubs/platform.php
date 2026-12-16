@@ -192,7 +192,10 @@ namespace Twig {
 }
 
 namespace Shopware\Core\Framework {
-    class Context {}
+    class Context
+    {
+        public function getLanguageId(): string { return ''; }
+    }
 
     class Plugin
     {
@@ -290,6 +293,8 @@ namespace Shopware\Core\System\SystemConfig {
 }
 
 namespace Shopware\Core\System\SalesChannel {
+    class SalesChannelEntity extends \Shopware\Core\Framework\DataAbstractionLayer\Entity {}
+
     class SalesChannelContext
     {
         public function getCurrency(): \Shopware\Core\System\Currency\CurrencyEntity { return new \Shopware\Core\System\Currency\CurrencyEntity(); }
@@ -299,6 +304,8 @@ namespace Shopware\Core\System\SalesChannel {
         public function getContext(): \Shopware\Core\Framework\Context { return new \Shopware\Core\Framework\Context(); }
 
         public function getSalesChannelId(): string { return ''; }
+
+        public function getSalesChannel(): \Shopware\Core\System\SalesChannel\SalesChannelEntity { return new \Shopware\Core\System\SalesChannel\SalesChannelEntity(); }
 
         public function getCustomer(): ?\Shopware\Core\Checkout\Customer\CustomerEntity { return null; }
 
@@ -462,15 +469,23 @@ namespace Shopware\Core\Checkout\Order {
 }
 
 namespace Shopware\Core\Content\Category {
-    class CategoryEntity extends \Shopware\Core\Framework\DataAbstractionLayer\Entity
-    {
-        /** @return array<string, mixed>|null */
-        public function getBreadcrumb(): ?array { return []; }
-    }
+    class CategoryEntity extends \Shopware\Core\Framework\DataAbstractionLayer\Entity {}
+}
 
-    class CategoryCollection
+namespace Shopware\Core\Content\Category\Service {
+    class CategoryBreadcrumbBuilder
     {
-        public function first(): ?CategoryEntity { return null; }
+        public function getProductSeoCategory(\Shopware\Core\Content\Product\ProductEntity $product, \Shopware\Core\System\SalesChannel\SalesChannelContext $context): ?\Shopware\Core\Content\Category\CategoryEntity { return null; }
+
+        /** @return array<mixed>|null */
+        public function build(\Shopware\Core\Content\Category\CategoryEntity $category, ?\Shopware\Core\System\SalesChannel\SalesChannelEntity $salesChannel = null, ?string $navigationCategoryId = null): ?array { return null; }
+    }
+}
+
+namespace Symfony\Contracts\Service {
+    interface ResetInterface
+    {
+        public function reset(): void;
     }
 }
 
@@ -482,10 +497,6 @@ namespace Shopware\Core\Content\Product {
         public function getCalculatedPrice(): ?\Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice { return null; }
 
         public function getManufacturer(): ?\Shopware\Core\Framework\DataAbstractionLayer\Entity { return null; }
-
-        public function getSeoCategory(): ?\Shopware\Core\Content\Category\CategoryEntity { return null; }
-
-        public function getCategories(): ?\Shopware\Core\Content\Category\CategoryCollection { return null; }
 
         /** @return iterable<\Shopware\Core\Framework\DataAbstractionLayer\Entity>|null */
         public function getOptions(): ?iterable { return null; }
