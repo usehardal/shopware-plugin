@@ -12,7 +12,10 @@ use Throwable;
 
 final class ShopwareLineMapper
 {
-    public function __construct(private readonly ?UrlGeneratorInterface $router = null)
+    public function __construct(
+        private readonly ?UrlGeneratorInterface $router = null,
+        private readonly ?ProductCategoryPath $categoryPath = null,
+    )
     {
     }
     /**
@@ -20,7 +23,7 @@ final class ShopwareLineMapper
      */
     public function productDataAttribute(ProductEntity $product, SalesChannelContext $context): ?array
     {
-        $item = $this->itemFromProduct($product, $context->getTaxState());
+        $item = $this->itemFromProduct($product, $context);
         if ($item === null) {
             return null;
         }
@@ -38,9 +41,9 @@ final class ShopwareLineMapper
     /**
      * @return array<string, mixed>|null
      */
-    public function catalogItem(ProductEntity $product, string $taxState, ?int $index = null): ?array
+    public function catalogItem(ProductEntity $product, SalesChannelContext $context, ?int $index = null): ?array
     {
-        $item = $this->itemFromProduct($product, $taxState);
+        $item = $this->itemFromProduct($product, $context);
         if ($item === null) {
             return null;
         }
@@ -56,7 +59,7 @@ final class ShopwareLineMapper
      */
     public function viewItem(ProductEntity $product, SalesChannelContext $context): ?array
     {
-        $item = $this->itemFromProduct($product, $context->getTaxState());
+        $item = $this->itemFromProduct($product, $context);
         if ($item === null) {
             return null;
         }
@@ -110,13 +113,13 @@ final class ShopwareLineMapper
     /**
      * @return array{productNumber: string, name: string, brand: string, categories: list<string>, variant: string, url: string}
      */
-    public function enrichmentFromProduct(ProductEntity $product): array
+    public function enrichmentFromProduct(ProductEntity $product, SalesChannelContext $context): array
     {
         return [
             'productNumber' => (string) $product->getProductNumber(),
             'name' => $this->translatedName($product),
             'brand' => $this->brandName($product),
-            'categories' => $this->categoryNames($product),
+            'categories' => $this->categoryNames($product, $context),
             'variant' => $this->variantFromProduct($product),
             'url' => $this->productUrl($product->getId()),
         ];
@@ -125,14 +128,14 @@ final class ShopwareLineMapper
     /**
      * @return array<string, mixed>|null
      */
-    private function itemFromProduct(ProductEntity $product, string $taxState): ?array
+    private function itemFromProduct(ProductEntity $product, SalesChannelContext $context): ?array
     {
         $price = $product->getCalculatedPrice();
         if ($price === null) {
             return null;
         }
 
-        $categories = $this->categoryNames($product);
+        $categories = $this->categoryNames($product, $context);
         $listUnit = null;
         $listPrice = $price->getListPrice();
         if ($listPrice !== null) {
@@ -148,7 +151,7 @@ final class ShopwareLineMapper
             $price->getUnitPrice(),
             $this->taxAmount($price),
             max(1, $price->getQuantity()),
-            $taxState,
+            $context->getTaxState(),
             [
                 'categories' => $categories,
                 'variant' => $this->variantFromProduct($product),
@@ -267,32 +270,9 @@ final class ShopwareLineMapper
     /**
      * @return list<string>
      */
-    private function categoryNames(ProductEntity $product): array
+    private function categoryNames(ProductEntity $product, SalesChannelContext $context): array
     {
-        $category = $product->getSeoCategory();
-        if ($category === null && $product->getCategories() !== null) {
-            $category = $product->getCategories()->first() ?: null;
-        }
-        if ($category === null) {
-            return [];
-        }
-
-        $breadcrumb = $category->getBreadcrumb();
-        $names = [];
-        if (is_array($breadcrumb)) {
-            foreach ($breadcrumb as $name) {
-                if (is_string($name) && trim($name) !== '') {
-                    $names[] = trim($name);
-                }
-            }
-        }
-        if ($names !== []) {
-            return array_slice($names, 0, 3);
-        }
-
-        $name = $category->getTranslation('name');
-
-        return is_string($name) && $name !== '' ? [$name] : [];
+        return $this->categoryPath?->names($product, $context) ?? [];
     }
 
     private function variantFromProduct(ProductEntity $product): string

@@ -4,6 +4,7 @@ namespace Hardal\Analytics\Storefront\Subscriber;
 
 use Hardal\Analytics\Ecommerce\AuthEventQueue;
 use Hardal\Analytics\Ecommerce\EventPayloadFactory;
+use Hardal\Analytics\Ecommerce\ProductCategoryPath;
 use Hardal\Analytics\Ecommerce\PurchaseDedup;
 use Hardal\Analytics\Ecommerce\ShopwareLineMapper;
 use Hardal\Analytics\Storefront\HardalRequest;
@@ -48,8 +49,9 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         private readonly EntityRepository $categories,
         private readonly RequestStack $requestStack,
         UrlGeneratorInterface $router,
+        ProductCategoryPath $categoryPath,
     ) {
-        $this->lines = new ShopwareLineMapper($router);
+        $this->lines = new ShopwareLineMapper($router, $categoryPath);
         $this->events = new EventPayloadFactory();
         $this->purchases = new PurchaseDedup();
         $this->authEvents = new AuthEventQueue();
@@ -105,7 +107,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             if (!$product instanceof ProductEntity) {
                 continue;
             }
-            $item = $this->lines->catalogItem($product, $context->getTaxState(), $position);
+            $item = $this->lines->catalogItem($product, $context, $position);
             if ($item === null) {
                 continue;
             }
@@ -120,7 +122,6 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         $navigationId = $request->attributes->get('navigationId');
         $isSearch = $term !== '' || str_contains($route, 'search');
 
-        $fallback = [];
         if ($isSearch && $term !== '') {
             $listId = 'search';
             $listName = $term;
@@ -132,12 +133,6 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             $listId = $navigationId;
             $category = trim($this->categoryLabel($navigationId, $context));
             $listName = $category !== '' ? $category : 'Category';
-            if (!$isSearch && $category !== '') {
-                $fallback = ['item_category' => $category];
-                foreach ($items as $position => $item) {
-                    $items[$position] = $item + $fallback;
-                }
-            }
         } else {
             $listId = 'listing';
             $listName = 'Products';
@@ -146,7 +141,6 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         $request->attributes->set(HardalRequest::LISTING, [
             'item_list_id' => $listId,
             'item_list_name' => $listName,
-            'fallback' => $fallback,
             'index' => $index,
         ]);
 
@@ -179,9 +173,13 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
     public function onCheckoutConfirm(CheckoutConfirmPageLoadedEvent $event): void
     {
         $context = $event->getSalesChannelContext();
-        $lines = $this->mapLines($event->getPage()->getCart()->getLineItems(), $context);
+        $items = $event->getPage()->getCart()->getLineItems();
+        $products = $this->enrich($this->productIds($items), $context);
+        $lines = $this->mapLines($items, $context, $products);
         $currency = $context->getCurrency()->getIsoCode();
         $request = $event->getRequest();
+        // The confirm page's remove buttons build remove_from_cart items from the same products.
+        $request->attributes->set(HardalRequest::CART_PRODUCTS, $products);
 
         $checkout = $this->events->fromLines('begin_checkout', $currency, $lines);
         if ($checkout !== null) {
@@ -343,8 +341,6 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         try {
             $criteria = new Criteria($productIds);
             $criteria->addAssociation('manufacturer');
-            $criteria->addAssociation('seoCategory');
-            $criteria->addAssociation('categories');
             $criteria->addAssociation('options');
             $result = $this->products->search($criteria, $context);
         } catch (Throwable) {
@@ -356,7 +352,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             if (!$product instanceof ProductEntity) {
                 continue;
             }
-            $map[$product->getId()] = $this->lines->enrichmentFromProduct($product);
+            $map[$product->getId()] = $this->lines->enrichmentFromProduct($product, $context);
         }
 
         return $map;

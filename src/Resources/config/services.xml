@@ -25,6 +25,12 @@
 
         <service id="Hardal\Analytics\Storefront\TrackerMarkupRenderer"/>
 
+        <service id="Hardal\Analytics\Ecommerce\ProductCategoryPath">
+            <argument type="service" id="Shopware\Core\Content\Category\Service\CategoryBreadcrumbBuilder"/>
+            <argument type="service" id="main_category.repository"/>
+            <tag name="kernel.reset" method="reset"/>
+        </service>
+
         <service id="Hardal\Analytics\Storefront\Cookie\HardalCookieProvider"
                  decorates="Shopware\Storefront\Framework\Cookie\CookieProviderInterface">
             <argument type="service" id="Hardal\Analytics\Storefront\Cookie\HardalCookieProvider.inner"/>
@@ -37,6 +43,7 @@
             <argument type="service" id="Hardal\Analytics\Config\SalesChannelConfigResolver"/>
             <argument type="service" id="Hardal\Analytics\Storefront\TrackerMarkupRenderer"/>
             <argument type="service" id="router"/>
+            <argument type="service" id="Hardal\Analytics\Ecommerce\ProductCategoryPath"/>
             <tag name="twig.extension"/>
         </service>
 
@@ -46,6 +53,7 @@
             <argument type="service" id="category.repository"/>
             <argument type="service" id="request_stack"/>
             <argument type="service" id="router"/>
+            <argument type="service" id="Hardal\Analytics\Ecommerce\ProductCategoryPath"/>
             <tag name="kernel.event_subscriber"/>
         </service>
     </services>

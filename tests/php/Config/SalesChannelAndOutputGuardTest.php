@@ -11,6 +11,7 @@ use Hardal\Analytics\Config\TrackingConfigFactory;
 use Hardal\Analytics\Cookie\CookieDecorationPolicy;
 use Hardal\Analytics\Cookie\HardalCookieRegistrar;
 use Hardal\Analytics\Ecommerce\AuthEventQueue;
+use Hardal\Analytics\Ecommerce\ProductCategoryPath;
 use Hardal\Analytics\Storefront\HardalRequest;
 use Hardal\Analytics\Storefront\StorefrontRequest;
 use Hardal\Analytics\Storefront\TrackerMarkupRenderer;
@@ -18,6 +19,7 @@ use Hardal\Analytics\Storefront\Twig\HardalTwigExtension;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Customer\CustomerEntity;
+use Shopware\Core\Content\Category\Service\CategoryBreadcrumbBuilder;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -100,7 +102,8 @@ final class SalesChannelAndOutputGuardTest extends TestCase
             $stack,
             new SalesChannelConfigResolver($source, new TrackingConfigFactory()),
             new TrackerMarkupRenderer(),
-            $this->createStub(UrlGeneratorInterface::class)
+            $this->createStub(UrlGeneratorInterface::class),
+            new ProductCategoryPath(new CategoryBreadcrumbBuilder(), new \Shopware\Core\Framework\DataAbstractionLayer\EntityRepository())
         );
     }
 

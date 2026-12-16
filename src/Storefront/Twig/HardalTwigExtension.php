@@ -6,6 +6,7 @@ use Hardal\Analytics\Config\SalesChannelConfigResolver;
 use Hardal\Analytics\Config\TrackingConfig;
 use Hardal\Analytics\Ecommerce\AuthEventQueue;
 use Hardal\Analytics\Ecommerce\EventPayloadFactory;
+use Hardal\Analytics\Ecommerce\ProductCategoryPath;
 use Hardal\Analytics\Ecommerce\ShopwareLineMapper;
 use Hardal\Analytics\Storefront\CustomerIdentity;
 use Hardal\Analytics\Storefront\HardalRequest;
@@ -28,6 +29,7 @@ final class HardalTwigExtension extends AbstractExtension
         private readonly SalesChannelConfigResolver $resolver,
         private readonly TrackerMarkupRenderer $renderer,
         private readonly UrlGeneratorInterface $router,
+        private readonly ProductCategoryPath $categoryPath,
     ) {
     }
 
@@ -197,7 +199,7 @@ final class HardalTwigExtension extends AbstractExtension
             return null;
         }
 
-        $data = (new ShopwareLineMapper($this->router))->productDataAttribute($product, $context);
+        $data = (new ShopwareLineMapper($this->router, $this->categoryPath))->productDataAttribute($product, $context);
         if ($data === null) {
             return null;
         }
@@ -214,7 +216,6 @@ final class HardalTwigExtension extends AbstractExtension
 
         $data['item_list_id'] = (string) ($listing['item_list_id'] ?? '');
         $data['item_list_name'] = (string) ($listing['item_list_name'] ?? '');
-        $data['item'] += $listing['fallback'] ?? [];
         $data['item']['index'] = (int) $indexMap[$product->getId()];
 
         return $data;
