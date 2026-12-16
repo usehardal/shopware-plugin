@@ -472,6 +472,14 @@ namespace Shopware\Core\Content\Category {
     class CategoryEntity extends \Shopware\Core\Framework\DataAbstractionLayer\Entity {}
 }
 
+namespace Shopware\Core\Content\Seo\MainCategory {
+    /** @implements \IteratorAggregate<int, mixed> */
+    class MainCategoryCollection implements \IteratorAggregate
+    {
+        public function getIterator(): \Iterator { return new \ArrayIterator([]); }
+    }
+}
+
 namespace Shopware\Core\Content\Category\Service {
     class CategoryBreadcrumbBuilder
     {
@@ -495,6 +503,12 @@ namespace Shopware\Core\Content\Product {
         public function getProductNumber(): string { return ''; }
 
         public function getCalculatedPrice(): ?\Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice { return null; }
+
+        public function getParentId(): ?string { return null; }
+
+        public function getMainCategories(): ?\Shopware\Core\Content\Seo\MainCategory\MainCategoryCollection { return null; }
+
+        public function setMainCategories(\Shopware\Core\Content\Seo\MainCategory\MainCategoryCollection $mainCategories): void {}
 
         public function getManufacturer(): ?\Shopware\Core\Framework\DataAbstractionLayer\Entity { return null; }
 

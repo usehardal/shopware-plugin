@@ -103,7 +103,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
             new SalesChannelConfigResolver($source, new TrackingConfigFactory()),
             new TrackerMarkupRenderer(),
             $this->createStub(UrlGeneratorInterface::class),
-            new ProductCategoryPath(new CategoryBreadcrumbBuilder())
+            new ProductCategoryPath(new CategoryBreadcrumbBuilder(), new \Shopware\Core\Framework\DataAbstractionLayer\EntityRepository())
         );
     }
 

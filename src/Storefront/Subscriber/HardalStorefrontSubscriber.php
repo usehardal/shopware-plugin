@@ -173,9 +173,13 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
     public function onCheckoutConfirm(CheckoutConfirmPageLoadedEvent $event): void
     {
         $context = $event->getSalesChannelContext();
-        $lines = $this->mapLines($event->getPage()->getCart()->getLineItems(), $context);
+        $items = $event->getPage()->getCart()->getLineItems();
+        $products = $this->enrich($this->productIds($items), $context);
+        $lines = $this->mapLines($items, $context, $products);
         $currency = $context->getCurrency()->getIsoCode();
         $request = $event->getRequest();
+        // The confirm page's remove buttons build remove_from_cart items from the same products.
+        $request->attributes->set(HardalRequest::CART_PRODUCTS, $products);
 
         $checkout = $this->events->fromLines('begin_checkout', $currency, $lines);
         if ($checkout !== null) {
