@@ -64,6 +64,7 @@ Hardal appears under **Statistics** in Shopware’s own cookie manager for confi
 - Before a choice, `hrd.consentStatus().data.consent` is `unknown`. Events can still be sent anonymously.
 - Shopware sets `hardal-analytics=1` for acceptance. A saved preference (`cookie-preference=1`) without the Hardal entry means the visitor declined it.
 - The helper listens for `CookieConfiguration_Update` and applies changes without a reload. It calls `hrd.consent` only for a known choice that differs from the tracker’s status. Only `"granted"` enables identification.
+- Known cost: the tag starts every page with consent `unknown`, so for a visitor with a saved choice the helper calls `hrd.consent` on every page view. That is one extra request and one `consent_*` event per page view.
 - Shopware saves the consent choice. The plugin sets no cookies and uses neither local nor session storage. With permission, the tracker may set its own first-party identity cookie.
 
 On a fresh render, Shopware omits the tracker on password recovery pages and when the request or referrer has credential parameters such as `hash`, `token` or `email`. The helper also checks the browser URL, fragment and referrer and limits itself to consent reporting on sensitive pages. The server cannot see fragments, and cached pages may bypass server checks. The helper cannot stop the standard script’s automatic events. Keep sensitive data out of URLs and outbound links.

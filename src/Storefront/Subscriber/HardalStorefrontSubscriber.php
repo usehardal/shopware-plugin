@@ -55,10 +55,16 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         $this->authEvents = new AuthEventQueue();
     }
 
+    /**
+     * Below Shopware's CacheResponseSubscriber::setResponseCache (-1500), which calls
+     * setSharedMaxAge on cacheable routes and would otherwise turn our header public.
+     */
+    public const PRIVATE_MARKUP_PRIORITY = -2000;
+
     public static function getSubscribedEvents(): array
     {
         return [
-            'kernel.response' => ['protectPrivateMarkup', -1000],
+            'kernel.response' => ['protectPrivateMarkup', self::PRIVATE_MARKUP_PRIORITY],
             ProductPageLoadedEvent::class => 'onProductPage',
             ProductListingResultEvent::class => 'onListing',
             ProductSearchResultEvent::class => 'onListing',

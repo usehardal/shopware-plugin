@@ -24,6 +24,17 @@ final class StandardEventsTest extends TestCase
         self::assertSame('onListing', $events[ProductListingResultEvent::class] ?? null);
     }
 
+    public function testPrivateMarkupHeaderIsSetAfterShopwareHttpCache(): void
+    {
+        require_once dirname(__DIR__, 3) . '/stubs/platform.php';
+
+        // Shopware's CacheResponseSubscriber::setResponseCache runs at -1500 and drops
+        // `private`; ours must run after it so the page stays `private, no-store`.
+        $events = HardalStorefrontSubscriber::getSubscribedEvents();
+        self::assertSame(['protectPrivateMarkup', -2000], $events['kernel.response'] ?? null);
+        self::assertLessThan(-1500, HardalStorefrontSubscriber::PRIVATE_MARKUP_PRIORITY);
+    }
+
     public function testCanonicalItemCarriesCategoriesVariantUrlSkuAndDiscount(): void
     {
         $item = (new ProductItemFactory())->fromPrice(
