@@ -4,7 +4,19 @@ namespace Hardal\Analytics\Storefront;
 
 final class StorefrontRequest
 {
-    /** @param array<string, mixed> $query */
+    public static function isSensitiveReferrer(string $referrer): bool
+    {
+        $parts = parse_url($referrer);
+        if ($parts === false || isset($parts['user']) || isset($parts['pass'])) {
+            return true;
+        }
+
+        parse_str($parts['query'] ?? '', $query);
+
+        return self::isSensitive('', $parts['path'] ?? '', $query);
+    }
+
+    /** @param array<array-key, mixed> $query */
     public static function isSensitive(string $route, string $path, array $query): bool
     {
         if (str_contains($route, 'account.recover') || preg_match('~/account/recover(?:/|$)~i', rawurldecode($path))) {

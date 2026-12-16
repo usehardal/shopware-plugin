@@ -35,15 +35,13 @@
         var item = {
             item_id: itemId,
             item_name: (source && source.item_name) || '',
-            item_brand: (source && source.item_brand) || '',
-            item_category: (source && source.item_category) || '',
             price: roundMoney(source && source.price != null ? source.price : source && source.unitNet),
             quantity: qty
         };
         if (sku) {
             item.item_sku = sku;
         }
-        ['item_category2', 'item_category3', 'item_variant', 'item_url'].forEach(function (key) {
+        ['item_brand', 'item_category', 'item_category2', 'item_category3', 'item_variant', 'item_url'].forEach(function (key) {
             var value = source && source[key] != null ? String(source[key]).trim() : '';
             if (value) {
                 item[key] = value;
@@ -86,7 +84,7 @@
 
     function shouldIdentify(input) {
         return !!(input
-            && input.identifyEnabled === true
+            && input.hasAccountEvent === true
             && input.consent === 'granted'
             && input.consentStatus === 'granted'
             && input.userId);
@@ -246,80 +244,14 @@
         return choice === '0' || readConsentCookie(document, 'cookie-preference') === '1' ? 'denied' : 'unknown';
     }
 
-    function memoryStorage() {
-        var data = {};
-        return {
-            getItem: function (key) {
-                return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
-            },
-            setItem: function (key, value) {
-                data[key] = String(value);
-            }
-        };
-    }
-
-    function safeGet(store, key) {
-        try {
-            return store.getItem(key);
-        } catch (error) {
-            return null;
-        }
-    }
-
-    function safeSet(store, key, value) {
-        try {
-            store.setItem(key, value);
-        } catch (error) {
-            /* Private mode can reject storage writes. The in-memory set still blocks a second send. */
-        }
-    }
-
-    function createPurchaseLedger(storage) {
-        var session = storage && storage.session ? storage.session : memoryStorage();
-        var local = storage && storage.local ? storage.local : memoryStorage();
-        var memory = {};
-
-        function purchaseKey(id) {
-            return 'hardal-analytics:purchase:' + id;
-        }
-
-        function guardKey(id) {
-            return 'hardal-analytics:order-guard:' + id;
-        }
-
-        return {
-            wasSent: function (transactionId) {
-                if (!transactionId || memory[transactionId]) {
-                    return !!transactionId && !!memory[transactionId];
-                }
-                var key = purchaseKey(transactionId);
-                var guard = guardKey(transactionId);
-                return safeGet(session, key) === '1'
-                    || safeGet(local, key) === '1'
-                    || safeGet(session, guard) === transactionId
-                    || safeGet(local, guard) === transactionId;
-            },
-            mark: function (transactionId) {
-                memory[transactionId] = true;
-                safeSet(session, purchaseKey(transactionId), '1');
-                safeSet(local, purchaseKey(transactionId), '1');
-                safeSet(session, guardKey(transactionId), transactionId);
-                safeSet(local, guardKey(transactionId), transactionId);
-            }
-        };
-    }
-
     function createRuntime(options) {
         var window = options.window || {};
-        var ledger = options.ledger;
         var queue = [];
         var sent = {};
         var recentActions = {};
         var consent = 'unknown';
         var consentSent = null;
-        var identifyPayload = null;
-        var identifySent = false;
-        var identifyEnabled = options.identifyEnabled === true;
+        var identifyPayload = options.identity;
         var checkout = null;
 
         function isReady() {
@@ -327,35 +259,24 @@
         }
 
         function dispatch(event) {
-            if (sent[event.dedupeKey]) {
-                return;
-            }
-            if (event.name === 'purchase') {
-                var transactionId = event.payload && event.payload.transaction_id;
-                if (consent === 'granted' && !ledger) {
-                    ledger = createPurchaseLedger(options.storage || {
-                        session: readStorage(window, 'sessionStorage'),
-                        local: readStorage(window, 'localStorage')
-                    });
-                }
-                if (!transactionId || (consent === 'granted' && ledger.wasSent(transactionId))) {
-                    sent[event.dedupeKey] = true;
+            var method = event.name === 'add_shipping_info' || event.name === 'add_payment_info';
+            if (method) {
+                var previous = sent[event.name];
+                var selection = event.payload.shipping_tier || event.payload.payment_type;
+                if (previous === selection) {
                     return;
                 }
-                window.hrd.track(event.name, event.payload);
-                sent[event.dedupeKey] = true;
-                if (consent === 'granted') {
-                    ledger.mark(transactionId);
-                }
+                sent[event.name] = selection;
+            } else if (sent[event.dedupeKey]) {
                 return;
             }
-            if ((event.name === 'add_shipping_info' || event.name === 'add_payment_info')
-                && consent === 'granted' && !signalAllowed(window, event.dedupeKey, Date.now())) {
-                sent[event.dedupeKey] = true;
+            if (event.name === 'purchase' && !event.payload.transaction_id) {
                 return;
             }
             window.hrd.track(event.name, event.payload);
-            sent[event.dedupeKey] = true;
+            if (!method) {
+                sent[event.dedupeKey] = true;
+            }
         }
 
         function consentStatus() {
@@ -379,11 +300,11 @@
         }
 
         function maybeIdentify() {
-            if (identifySent || !identifyPayload || !identifyPayload.userId || !isReady()) {
+            if (!identifyPayload || !isReady() || typeof window.hrd.identify !== 'function') {
                 return;
             }
             if (!shouldIdentify({
-                identifyEnabled: identifyEnabled,
+                hasAccountEvent: options.hasAccountEvent,
                 consent: consent,
                 consentStatus: consentStatus(),
                 userId: identifyPayload.userId
@@ -391,7 +312,7 @@
                 return;
             }
             window.hrd.identify(String(identifyPayload.userId), identifyTraits(identifyPayload.traits));
-            identifySent = true;
+            identifyPayload = null;
         }
 
         return {
@@ -399,22 +320,16 @@
             currentConsent: function () {
                 return consent;
             },
-            setIdentifyEnabled: function (enabled) {
-                identifyEnabled = enabled === true;
-            },
-            setIdentifyPayload: function (payload) {
-                identifyPayload = payload;
-            },
             setConsent: function (state) {
                 if (state !== 'granted' && state !== 'denied') {
                     return;
                 }
                 if (state === 'denied') {
-                    identifySent = false;
                     identifyPayload = null;
                 }
                 consent = state;
                 applyConsent();
+                maybeIdentify();
             },
             enqueue: function (event) {
                 if (!event || typeof event.name !== 'string' || !event.payload) {
@@ -440,7 +355,7 @@
                 }
                 return true;
             },
-            trackCheckoutSignal: function (name, field, value, now) {
+            trackCheckoutSignal: function (name, field, value) {
                 if (!checkout || !value) {
                     return false;
                 }
@@ -486,17 +401,17 @@
 
     function readPageEvents(document) {
         if (!document || typeof document.getElementById !== 'function') {
-            return [];
+            return { events: [] };
         }
         var node = document.getElementById('hardal-analytics-page-events');
         if (!node) {
-            return [];
+            return { events: [] };
         }
         try {
             var parsed = JSON.parse(node.textContent || node.innerHTML || '');
-            return parsed && Array.isArray(parsed.events) ? parsed.events : [];
+            return parsed && Array.isArray(parsed.events) ? parsed : { events: [] };
         } catch (error) {
-            return [];
+            return { events: [] };
         }
     }
 
@@ -538,18 +453,6 @@
         } catch (error) {
             return null;
         }
-    }
-
-    function signalAllowed(window, key, now) {
-        var storage = readStorage(window, 'sessionStorage') || memoryStorage();
-        var storageKey = 'hardal-analytics:signal:' + key;
-        var raw = safeGet(storage, storageKey);
-        var last = raw ? parseInt(raw, 10) : 0;
-        if (now - last < 2000) {
-            return false;
-        }
-        safeSet(storage, storageKey, String(now));
-        return true;
     }
 
     function readItemPayload(root) {
@@ -652,14 +555,38 @@
                 return;
             }
             var label = input.getAttribute && input.getAttribute('data-hardal-label');
-            if (!label && input.id && document.querySelector) {
-                var labelNode = document.querySelector('label[for="' + input.id + '"]');
-                label = labelNode && labelNode.textContent ? labelNode.textContent.trim() : '';
+            if (!label && document.querySelector && /^[a-f0-9]{32}$/i.test(input.value)) {
+                var kind = shipping ? 'shipping' : 'payment';
+                var method = document.querySelector('meta[data-hardal-' + kind + '="' + input.value + '"]');
+                label = method && method.content;
+            }
+            var option = input.selectedOptions && input.selectedOptions[0];
+            if (!label && option) {
+                label = option.label || option.textContent;
+            }
+            if (!label) {
+                var labelNode = input.labels && input.labels[0];
+                if (!labelNode && input.id && document.querySelector) {
+                    labelNode = document.querySelector('label[for="' + input.id + '"]');
+                }
+                var nameNode = labelNode && labelNode.querySelector && labelNode.querySelector('strong, .payment-method-name, .shipping-method-name');
+                label = ((nameNode || labelNode || {}).textContent || '').trim();
+                if (!label && labelNode && labelNode.querySelector) {
+                    var logo = labelNode.querySelector('img[alt]');
+                    label = logo && logo.alt;
+                }
+            }
+            if (!label && input.getAttribute) {
+                label = input.getAttribute('aria-label') || input.getAttribute('title');
+            }
+            label = (label || input.value || '').trim().split(/\r?\n/)[0].trim();
+            if (/^[a-f0-9-]{32,36}$/i.test(label)) {
+                return;
             }
             runtime.trackCheckoutSignal(
                 shipping ? 'add_shipping_info' : 'add_payment_info',
                 shipping ? 'shipping_tier' : 'payment_type',
-                label || input.value || ''
+                label
             );
         }, true);
     }
@@ -668,7 +595,7 @@
         return buildAddToCartPayload(parsed.currency, parsed.item, parsed.item.quantity || 1);
     }
 
-    function bindConsent(window, document, runtime, config) {
+    function bindConsent(window, document, runtime) {
         // Shopware's required-only button saves preferences without publishing an update.
         document.addEventListener('click', function (event) {
             if (closest(event.target, '.js-cookie-permission-button')) {
@@ -680,7 +607,6 @@
 
         var handler = function (event) {
             runtime.setConsent(consentFromUpdate(document, event));
-            refreshIdentify(window, runtime, config || {});
         };
         if (document.$emitter && typeof document.$emitter.subscribe === 'function') {
             document.$emitter.subscribe(COOKIE_CONFIGURATION_UPDATE, handler);
@@ -721,72 +647,6 @@
         }
     }
 
-    function readStorage(window, name) {
-        try {
-            return window[name] || null;
-        } catch (error) {
-            return null;
-        }
-    }
-
-    function readRuntimeConfig(document) {
-        if (!document || !document.getElementById) {
-            return { identifyEnabled: false, identifyUrl: '' };
-        }
-        var node = document.getElementById('hardal-analytics-runtime');
-        if (!node) {
-            return { identifyEnabled: false, identifyUrl: '' };
-        }
-        try {
-            var parsed = JSON.parse(node.textContent || node.innerHTML || '');
-            return {
-                identifyEnabled: parsed.identifyEnabled === true,
-                identifyUrl: parsed.identifyUrl || ''
-            };
-        } catch (error) {
-            return { identifyEnabled: false, identifyUrl: '' };
-        }
-    }
-
-    function loadIdentify(window, url) {
-        if (!url || typeof window.fetch !== 'function') {
-            return Promise.resolve(null);
-        }
-        return window.fetch(url, {
-            method: 'GET',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json'
-            }
-        }).then(function (response) {
-            if (!response || response.status === 204) {
-                return null;
-            }
-            return response.json();
-        }).catch(function () {
-            return null;
-        });
-    }
-
-    function refreshIdentify(window, runtime, config) {
-        if (!runtime.currentConsent || runtime.currentConsent() !== 'granted' || !config.identifyEnabled) {
-            runtime.flush();
-            return;
-        }
-        loadIdentify(window, config.identifyUrl).then(function (body) {
-            if (runtime.currentConsent() !== 'granted') {
-                runtime.flush();
-                return;
-            }
-            if (body && body.userId) {
-                runtime.setIdentifyPayload(body);
-            }
-            runtime.flush();
-        });
-    }
-
     function bindListingRefresh(document, runtime) {
         document.addEventListener('Listing/afterRenderResponse', function (event) {
             var node = event && event.target && event.target.querySelector
@@ -816,8 +676,11 @@
         }
 
         function lead(detail) {
-            var id = detail.lead_id || detail.submission_id || 'lead-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-            var payload = { lead_id: String(id) };
+            var id = detail.lead_id == null ? detail.submission_id : detail.lead_id;
+            var payload = {};
+            if ((typeof id === 'number' && isFinite(id)) || (typeof id === 'string' && id.trim())) {
+                payload.lead_id = String(id);
+            }
             if (typeof detail.lead_source === 'string' && detail.lead_source) {
                 payload.lead_source = detail.lead_source;
             }
@@ -884,9 +747,9 @@
         }
     }
 
-    function sensitiveUrl(href, link) {
+    function sensitiveUrl(href) {
         var url = new URL(href);
-        var blocked = !!(url.username || url.password || !link && /\/account\/recover(?:\/|$)/i.test(decodeURIComponent(url.pathname)));
+        var blocked = !!(url.username || url.password || /\/account\/recover(?:\/|$)/i.test(decodeURIComponent(url.pathname)));
         function check(value, name) {
             if (/(?:key|token|hash|password|passwd)$|^(?:id_cart|id_customer|email|reset_token.*|token_.+)$/i.test(name.split('[')[0])) {
                 blocked = true;
@@ -897,36 +760,6 @@
         return blocked;
     }
 
-    function startTracker(window, document, consent) {
-        try {
-            if (window.location && (sensitiveUrl(window.location.href) || (document.referrer && sensitiveUrl(document.referrer)))) {
-                return false;
-            }
-            var tag = document.getElementById('hardal-analytics-tracker');
-            if (tag && tag.getAttribute && tag.getAttribute('data-src')) {
-                var script = document.createElement('script');
-                script.async = true;
-                script.id = tag.id;
-                script.src = tag.getAttribute('data-src');
-                ['data-tenant-id', 'data-source-id', 'data-auto-track', 'data-spa'].forEach(function (name) {
-                    script.setAttribute(name, tag.getAttribute(name));
-                });
-                if (Array.prototype.some.call(document.querySelectorAll('a[href], area[href]'), function (link) {
-                    return sensitiveUrl(new URL(link.href, window.location.href).href, true);
-                })) {
-                    script.setAttribute('data-auto-track', 'false');
-                }
-                if (consent !== 'unknown') {
-                    script.setAttribute('data-consent', consent);
-                }
-                tag.parentNode.replaceChild(script, tag);
-            }
-            return true;
-        } catch (error) {
-            return false;
-        }
-    }
-
     function boot(window, document) {
         if (!window || !document) {
             return null;
@@ -934,25 +767,29 @@
         if (window.__hardalAnalyticsStarted) {
             return window.__hardalAnalyticsRuntime;
         }
-        var consent = consentFromUpdate(document);
-        if (!startTracker(window, document, consent)) {
-            return null;
+        var sensitive;
+        try {
+            sensitive = window.location && (sensitiveUrl(window.location.href) || (document.referrer && sensitiveUrl(document.referrer)));
+        } catch (error) {
+            sensitive = true;
         }
-        var runtime = createRuntime({ window: window });
-        var config = readRuntimeConfig(document);
+        var page = sensitive ? { events: [] } : readPageEvents(document);
+        var runtime = createRuntime({
+            window: window,
+            identity: page.identity,
+            hasAccountEvent: page.events.some(function (event) {
+                return event && (event.name === 'login' || event.name === 'sign_up');
+            })
+        });
         window.__hardalAnalyticsStarted = true;
         window.__hardalAnalyticsRuntime = runtime;
-        runtime.setIdentifyEnabled(config.identifyEnabled);
-        runtime.setConsent(consent);
-        readPageEvents(document).forEach(function (event) {
-            runtime.enqueue(event);
-        });
-        bindAddToCart(document, runtime);
-        bindConsent(window, document, runtime, config);
-        bindListingRefresh(document, runtime);
-        bindMarketing(window, document, runtime);
-        if (config.identifyEnabled && runtime.currentConsent() === 'granted') {
-            refreshIdentify(window, runtime, config);
+        runtime.setConsent(consentFromUpdate(document));
+        bindConsent(window, document, runtime);
+        if (!sensitive) {
+            page.events.forEach(runtime.enqueue);
+            bindAddToCart(document, runtime);
+            bindListingRefresh(document, runtime);
+            bindMarketing(window, document, runtime);
         }
         flushWhenReady(window, document, runtime);
         return runtime;
@@ -968,8 +805,6 @@
         commercePayload: commercePayload,
         readConsentCookie: readConsentCookie,
         consentFromUpdate: consentFromUpdate,
-        createPurchaseLedger: createPurchaseLedger,
-        memoryStorage: memoryStorage,
         createRuntime: createRuntime,
         parseAddToCartForm: parseAddToCartForm,
         boot: boot

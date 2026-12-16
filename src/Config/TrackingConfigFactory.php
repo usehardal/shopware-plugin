@@ -2,6 +2,9 @@
 
 namespace Hardal\Analytics\Config;
 
+use Shopware\Core\System\SystemConfig\Event\BeforeSystemConfigChangedEvent;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+
 final class TrackingConfigFactory
 {
     /**
@@ -26,6 +29,22 @@ final class TrackingConfigFactory
         );
     }
 
+    public function validateSave(BeforeSystemConfigChangedEvent $event): void
+    {
+        $key = $event->getKey();
+        $value = $event->getValue();
+        // Null removes an override and restores sales-channel inheritance.
+        if ($value === null) {
+            return;
+        }
+        if ($key === ConfigKeys::TRACKING_DOMAIN && $this->normalizeDomain($value) === null) {
+            throw new BadRequestHttpException('Invalid Hardal tracking domain. Enter an HTTPS origin such as https://track.example.com without credentials, path, query or fragment.');
+        }
+        if (in_array($key, [ConfigKeys::TENANT_ID, ConfigKeys::SOURCE_ID], true) && $this->normalizeId($value) === null) {
+            throw new BadRequestHttpException($key === ConfigKeys::TENANT_ID ? 'Invalid Hardal Tenant ID. Enter a UUID.' : 'Invalid Hardal Source ID. Enter a UUID.');
+        }
+    }
+
     public function normalizeDomain(mixed $value): ?string
     {
         if (!is_string($value)) {
@@ -33,7 +52,8 @@ final class TrackingConfigFactory
         }
 
         $value = trim($value);
-        if ($value === '') {
+        // parse_url can silently truncate a malformed port to its numeric prefix.
+        if (preg_match('~^https://(?:\[[^\]]+\]|[^:/?#]+)(?::[0-9]+)?/?$~iD', $value) !== 1) {
             return null;
         }
 
@@ -61,8 +81,21 @@ final class TrackingConfigFactory
         }
 
         $host = strtolower($host);
-        if (str_contains($host, ':')) {
-            $host = '[' . $host . ']';
+        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+            if (filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+                return null;
+            }
+        } else {
+            $ascii = function_exists('idn_to_ascii') ? idn_to_ascii($host) : $host;
+            if ($ascii === false || filter_var($ascii, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+                return null;
+            }
+            // Browsers parse a numeric final label as an IPv4 address.
+            $hostname = rtrim($ascii, '.');
+            if (preg_match('/(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/iD', $hostname) === 1
+                && filter_var($hostname, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+                return null;
+            }
         }
 
         $port = isset($parts['port']) ? ':' . $parts['port'] : '';

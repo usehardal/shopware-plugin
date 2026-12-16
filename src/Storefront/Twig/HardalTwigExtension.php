@@ -7,6 +7,7 @@ use Hardal\Analytics\Config\TrackingConfig;
 use Hardal\Analytics\Ecommerce\AuthEventQueue;
 use Hardal\Analytics\Ecommerce\EventPayloadFactory;
 use Hardal\Analytics\Ecommerce\ShopwareLineMapper;
+use Hardal\Analytics\Storefront\CustomerIdentity;
 use Hardal\Analytics\Storefront\HardalRequest;
 use Hardal\Analytics\Storefront\StorefrontRequest;
 use Hardal\Analytics\Storefront\TrackerMarkupRenderer;
@@ -41,7 +42,7 @@ final class HardalTwigExtension extends AbstractExtension
         ];
     }
 
-    public function renderMarkup(string $helperSrc, string $identifyUrl = ''): string
+    public function renderMarkup(string $helperSrc): string
     {
         $config = null;
         $request = $this->activeRequest($config);
@@ -49,8 +50,20 @@ final class HardalTwigExtension extends AbstractExtension
             return '';
         }
 
-        $events = $this->authEvents($request);
+        $context = $request->attributes->get('sw-sales-channel-context');
+        $customer = $context instanceof SalesChannelContext ? $context->getCustomer() : null;
+        $events = $customer !== null ? $this->authEvents($request, $customer->getId()) : [];
+        $referrer = $request->headers->get('referer');
+        if (is_string($referrer) && StorefrontRequest::isSensitiveReferrer($referrer)) {
+            $request->attributes->set(HardalRequest::PRIVATE_MARKUP, true);
+
+            return '';
+        }
+
         $private = $events !== [];
+        $identity = $private && $customer !== null && $config?->identifyEnabled
+            ? (new CustomerIdentity())->payload($customer)
+            : null;
         foreach (HardalRequest::pageEventKeys() as $key) {
             if ($key === HardalRequest::AUTH_EVENTS) {
                 continue;
@@ -74,7 +87,7 @@ final class HardalTwigExtension extends AbstractExtension
             $request->attributes->set(HardalRequest::PRIVATE_MARKUP, true);
         }
 
-        return $this->renderer->render($config, $events, $helperSrc, true, $identifyUrl);
+        return $this->renderer->render($config, $events, $helperSrc, true, $identity);
     }
 
     public function productJson(mixed $product): string
@@ -113,7 +126,12 @@ final class HardalTwigExtension extends AbstractExtension
             return '';
         }
 
-        $mapped = (new ShopwareLineMapper($this->router))->fromCartLineItem($lineItem, $context->getTaxState(), []);
+        $products = $request->attributes->get(HardalRequest::CART_PRODUCTS);
+        $mapped = (new ShopwareLineMapper($this->router))->fromCartLineItem(
+            $lineItem,
+            $context->getTaxState(),
+            is_array($products) ? $products : []
+        );
         if ($mapped === null || ($mapped['type'] ?? '') !== LineItem::PRODUCT_LINE_ITEM_TYPE) {
             return '';
         }
@@ -196,6 +214,7 @@ final class HardalTwigExtension extends AbstractExtension
 
         $data['item_list_id'] = (string) ($listing['item_list_id'] ?? '');
         $data['item_list_name'] = (string) ($listing['item_list_name'] ?? '');
+        $data['item'] += $listing['fallback'] ?? [];
         $data['item']['index'] = (int) $indexMap[$product->getId()];
 
         return $data;
@@ -230,14 +249,9 @@ final class HardalTwigExtension extends AbstractExtension
      *
      * @return list<array<string, mixed>>
      */
-    private function authEvents(Request $request): array
+    private function authEvents(Request $request, string $customerId): array
     {
-        if (!StorefrontRequest::isStorefront($request->attributes->all())) {
-            return [];
-        }
-
-        $context = $request->attributes->get('sw-sales-channel-context');
-        if (!$context instanceof SalesChannelContext || $context->getCustomer() === null || !$request->hasSession()) {
+        if (!$request->hasSession()) {
             return [];
         }
 
@@ -246,11 +260,13 @@ final class HardalTwigExtension extends AbstractExtension
             return [];
         }
 
-        $pulled = (new AuthEventQueue())->pull([
-            AuthEventQueue::KEY => $session->get(AuthEventQueue::KEY, []),
-        ]);
-        $session->remove(AuthEventQueue::KEY);
+        $flash = $session->remove(AuthEventQueue::KEY);
+        if (!is_array($flash) || ($flash['channel'] ?? null) !== $request->attributes->get('sw-sales-channel-id')
+            || ($flash['customer'] ?? null) !== $customerId) {
+            return [];
+        }
 
+        $pulled = (new AuthEventQueue())->pull($flash);
         $events = [];
         $factory = new EventPayloadFactory();
         foreach ($pulled['events'] as $name) {

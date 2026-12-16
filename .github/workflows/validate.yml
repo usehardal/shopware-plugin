@@ -64,7 +64,7 @@ jobs:
           php /tmp/phpunit.phar -c phpunit.xml.dist --do-not-cache-result
 
       - name: Node tests
-        run: node --test tests/js/hardal-storefront.test.js
+        run: node --test tests/js/*.test.js
 
       - name: PHPStan
         run: |

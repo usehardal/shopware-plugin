@@ -83,7 +83,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         self::assertSame('', $renderer->render($channelC, [], '/bundles/hardalanalytics/hardal-analytics.js', true));
     }
 
-    private function twigFor(Request $request): HardalTwigExtension
+    private function twigFor(Request $request, bool $identify = false): HardalTwigExtension
     {
         $request->attributes->set('_routeScope', 'storefront');
         $request->attributes->set('sw-sales-channel-id', 'shop');
@@ -91,6 +91,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         $stack->method('getCurrentRequest')->willReturn($request);
         $source = $this->createStub(SalesChannelConfigSource::class);
         $source->method('read')->willReturn([
+            'identifyEnabled' => $identify,
             'trackingDomain' => 'https://track.example.com',
             'tenantId' => '11111111-0000-4000-8000-aaaaaaaaaaaa',
             'sourceId' => '22222222-0000-4000-8000-aaaaaaaaaaaa',
@@ -120,8 +121,45 @@ final class SalesChannelAndOutputGuardTest extends TestCase
         $request->attributes->set('_route', 'frontend.account.recover.page');
         self::assertSame('', $twig->renderMarkup($src));
         $request->attributes->set('_route', 'frontend.home.page');
+        $request->headers->set('referer', 'https://shop.example/?hash=x');
+        self::assertSame('', $twig->renderMarkup($src));
+        $request->headers->set('referer', 'https://shop.example/');
         $request->query->set('token', 'x');
         self::assertSame('', $twig->renderMarkup($src));
+    }
+
+    public function testIdentityIsPrivateAndConsumedOnlyOnceForTheMatchingAccountAndChannel(): void
+    {
+        require_once dirname(__DIR__, 3) . '/stubs/platform.php';
+        foreach ([
+            ['login', 'shop', 'a', true, true],
+            ['sign_up', 'shop', 'a', true, true],
+            ['login', 'shop', 'a', false, false],
+            ['login', 'other', 'a', true, false],
+            ['login', 'shop', 'b', true, false],
+        ] as [$name, $channel, $id, $enabled, $expected]) {
+            $request = $this->getMockBuilder(Request::class)->onlyMethods(['hasSession', 'getSession'])->getMock();
+            $customer = $this->createStub(CustomerEntity::class);
+            $customer->method('getId')->willReturn('a');
+            $customer->method('getEmail')->willReturn('a@example.org');
+            $context = $this->createStub(SalesChannelContext::class);
+            $context->method('getCustomer')->willReturn($customer);
+            $request->attributes->set('sw-sales-channel-context', $context);
+            $session = $this->createMock(Session::class);
+            $session->method('has')->willReturn(true, false);
+            $session->expects(self::once())->method('remove')->with(AuthEventQueue::KEY)
+                ->willReturn(['channel' => $channel, 'customer' => $id, AuthEventQueue::KEY => [$name]]);
+            $request->method('hasSession')->willReturn(true);
+            $request->method('getSession')->willReturn($session);
+            $twig = $this->twigFor($request, $enabled);
+            $html = $twig->renderMarkup('/hardal-analytics.js');
+            self::assertSame($expected, str_contains($html, '"identity"'));
+            self::assertSame($expected, str_contains($html, 'a@example.org'));
+            if ($expected) {
+                self::assertTrue($request->attributes->get(HardalRequest::PRIVATE_MARKUP));
+            }
+            self::assertStringNotContainsString('"identity"', $twig->renderMarkup('/hardal-analytics.js'));
+        }
     }
 
     public static function cacheCases(): iterable
@@ -149,7 +187,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
             $request->attributes->set('sw-sales-channel-context', $context);
             $session = $this->createStub(Session::class);
             $session->method('has')->with(AuthEventQueue::KEY)->willReturn($auth !== []);
-            $session->method('get')->willReturn($auth);
+            $session->method('remove')->willReturn(['channel' => 'shop', 'customer' => '', AuthEventQueue::KEY => $auth]);
             $request->method('hasSession')->willReturn(true);
             $request->method('getSession')->willReturn($session);
         }
@@ -198,7 +236,7 @@ final class SalesChannelAndOutputGuardTest extends TestCase
             true
         );
 
-        self::assertSame(1, preg_match_all('#<script type="application/json" data-src="https://track\.example\.com/tracker\.js"#', $html));
+        self::assertSame(1, preg_match_all('#<script async src="https://track\.example\.com/tracker\.js"#', $html));
         self::assertSame(1, substr_count($html, 'id="hardal-analytics-tracker"'));
         self::assertStringContainsString('data-auto-track="false"', $html);
         self::assertStringContainsString('data-spa="true"', $html);

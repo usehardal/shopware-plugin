@@ -9,36 +9,29 @@ final class TrackerMarkupRenderer
 {
     /**
      * @param list<array<string, mixed>> $events
+     * @param array{userId: string, traits: array<string, string>}|null $identity
      */
     public function render(
         ?TrackingConfig $config,
         array $events,
         string $helperSrc,
         bool $storefront,
-        string $identifyUrl = '',
+        ?array $identity = null,
     ): string {
         if (!$storefront || !$config instanceof TrackingConfig) {
             return '';
         }
 
-        $html = '<script type="application/json" data-src="' . $this->escape($config->trackerSrc()) . '"'
+        $html = '<script async src="' . $this->escape($config->trackerSrc()) . '"'
             . ' data-tenant-id="' . $this->escape($config->tenantId) . '"'
             . ' data-source-id="' . $this->escape($config->sourceId) . '"'
             . ' data-auto-track="' . ($config->autoTrack ? 'true' : 'false') . '"'
             . ' data-spa="' . ($config->spaTracking ? 'true' : 'false') . '"'
             . ' id="hardal-analytics-tracker"></script>';
 
-        $encodedEvents = $this->encodeEvents($events);
+        $encodedEvents = $this->encodeEvents($events, $config->identifyEnabled ? $identity : null);
         if ($encodedEvents !== null) {
             $html .= '<script type="application/json" id="hardal-analytics-page-events">' . $encodedEvents . '</script>';
-        }
-
-        $runtime = $this->encodeJson([
-            'identifyEnabled' => $config->identifyEnabled,
-            'identifyUrl' => $this->safeIdentifyUrl($identifyUrl) ?? '',
-        ]);
-        if ($runtime !== null) {
-            $html .= '<script type="application/json" id="hardal-analytics-runtime">' . $runtime . '</script>';
         }
 
         $helper = $this->safeHelperSrc($helperSrc);
@@ -51,8 +44,9 @@ final class TrackerMarkupRenderer
 
     /**
      * @param list<array<string, mixed>> $events
+     * @param array{userId: string, traits: array<string, string>}|null $identity
      */
-    private function encodeEvents(array $events): ?string
+    private function encodeEvents(array $events, ?array $identity): ?string
     {
         $clean = [];
         foreach ($events as $event) {
@@ -70,7 +64,12 @@ final class TrackerMarkupRenderer
             return null;
         }
 
-        return $this->encodeJson(['events' => $clean]);
+        $data = ['events' => $clean];
+        if ($identity !== null && array_intersect(['login', 'sign_up'], array_column($clean, 'name'))) {
+            $data['identity'] = $identity;
+        }
+
+        return $this->encodeJson($data);
     }
 
     /**
@@ -86,25 +85,6 @@ final class TrackerMarkupRenderer
         } catch (JsonException) {
             return null;
         }
-    }
-
-    private function safeIdentifyUrl(string $src): ?string
-    {
-        $src = trim($src);
-        if ($src === '' || str_contains($src, '..') || preg_match('/[\s<>"\']/', $src) === 1) {
-            return null;
-        }
-
-        if (str_starts_with($src, '/') && !str_starts_with($src, '//')) {
-            return $src;
-        }
-
-        $parts = parse_url($src);
-        if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) {
-            return null;
-        }
-
-        return isset($parts['host']) && $parts['host'] !== '' ? $src : null;
     }
 
     private function safeHelperSrc(string $src): ?string

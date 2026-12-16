@@ -7,7 +7,9 @@ use Hardal\Analytics\Config\ConfigUninstaller;
 use Hardal\Analytics\Config\DbalConfigDeletion;
 use Hardal\Analytics\Config\SalesChannelConfigResolver;
 use Hardal\Analytics\Cookie\HardalCookieRegistrar;
+use Hardal\Analytics\Ecommerce\OrderTrackingCustomField;
 use Hardal\Analytics\Ecommerce\OrderTrackingCustomFieldInstaller;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Hardal\Analytics\Storefront\Cookie\HardalCookieProvider;
 use Shopware\Core\Content\Cookie\Event\CookieGroupCollectEvent;
 use Shopware\Core\Framework\Plugin;
@@ -50,7 +52,13 @@ class HardalAnalytics extends Plugin
             return;
         }
 
-        $this->trackingFields()?->remove($uninstallContext->getContext());
+        // Plugin services may already be gone after deactivation.
+        $sets = $this->container->get('custom_field_set.repository');
+        if (!$sets instanceof EntityRepository) {
+            throw new \LogicException('Cannot remove Hardal order fields without the custom field set repository.');
+        }
+        (new OrderTrackingCustomFieldInstaller($sets, new OrderTrackingCustomField()))
+            ->remove($uninstallContext->getContext());
 
         if (!$this->container->has(Connection::class)) {
             return;

@@ -67,9 +67,8 @@ namespace Symfony\Component\HttpFoundation {
     {
     }
 
-    class HeaderBag
+    class HeaderBag extends ParameterBag
     {
-        public function set(string $key, string $value): void {}
     }
 
     class Session
@@ -87,6 +86,8 @@ namespace Symfony\Component\HttpFoundation {
     {
         public ParameterBag $attributes;
 
+        public HeaderBag $headers;
+
         public InputBag $cookies;
 
         public InputBag $query;
@@ -94,6 +95,7 @@ namespace Symfony\Component\HttpFoundation {
         public function __construct()
         {
             $this->attributes = new ParameterBag();
+            $this->headers = new HeaderBag();
             $this->cookies = new InputBag();
             $this->query = new InputBag();
         }
@@ -112,22 +114,12 @@ namespace Symfony\Component\HttpFoundation {
 
     class Response
     {
-        public const HTTP_OK = 200;
-
-        public const HTTP_NO_CONTENT = 204;
-
         public HeaderBag $headers;
 
         public function __construct()
         {
             $this->headers = new HeaderBag();
         }
-    }
-
-    class JsonResponse extends Response
-    {
-        /** @param array<string, mixed>|null $data */
-        public function __construct(?array $data = null, int $status = 200) {}
     }
 }
 
@@ -146,28 +138,6 @@ namespace Symfony\Component\Routing\Generator {
 
         /** @param array<string, mixed> $parameters */
         public function generate(string $name, array $parameters = [], int $referenceType = self::ABSOLUTE_URL): string;
-    }
-}
-
-namespace Symfony\Component\Routing {
-    class Route
-    {
-        /** @param array<string, mixed> $defaults */
-        public function __construct(string $path, array $defaults = [], array $requirements = [], array $options = [], ?string $host = '', array $schemes = [], array $methods = []) {}
-    }
-
-    class RouteCollection
-    {
-        public function add(string $name, Route $route): void {}
-    }
-}
-
-namespace Symfony\Component\Config\Loader {
-    abstract class Loader
-    {
-        public function load(mixed $resource, ?string $type = null): mixed { return null; }
-
-        public function supports(mixed $resource, ?string $type = null): bool { return false; }
     }
 }
 
@@ -203,13 +173,6 @@ namespace Symfony\Component\DependencyInjection {
         public function has(string $id): bool { return false; }
 
         public function get(string $id): object { return new \stdClass(); }
-    }
-}
-
-namespace Symfony\Bundle\FrameworkBundle\Controller {
-    abstract class AbstractController
-    {
-        public function setContainer(\Symfony\Component\DependencyInjection\Container $container): void {}
     }
 }
 
@@ -592,9 +555,15 @@ namespace Shopware\Core\System\Country {
 }
 
 namespace Shopware\Core\Checkout\Customer\Event {
-    class CustomerLoginEvent {}
+    class CustomerLoginEvent
+    {
+        public function getCustomer(): \Shopware\Core\Checkout\Customer\CustomerEntity
+        {
+            return new \Shopware\Core\Checkout\Customer\CustomerEntity();
+        }
+    }
 
-    class CustomerRegisterEvent {}
+    class CustomerRegisterEvent extends CustomerLoginEvent {}
 }
 
 namespace Shopware\Storefront\Page {
@@ -642,10 +611,6 @@ namespace Shopware\Storefront\Framework\Cookie {
     }
 }
 
-namespace Shopware\Storefront\Controller {
-    abstract class StorefrontController extends \Symfony\Bundle\FrameworkBundle\Controller\AbstractController {}
-}
-
 namespace Shopware\Core\Content\Cookie\Struct {
     class CookieEntry
     {
@@ -688,4 +653,23 @@ namespace Shopware\Core\Content\Cookie\Event {
             return new \Shopware\Core\System\SalesChannel\SalesChannelContext();
         }
     }
+}
+
+namespace Shopware\Core\System\SystemConfig\Event {
+    class BeforeSystemConfigChangedEvent
+    {
+        public function __construct(private string $key, private mixed $value, ?string $salesChannelId) {}
+
+        public function getKey(): string { return $this->key; }
+
+        public function getValue(): mixed { return $this->value; }
+    }
+}
+
+namespace Symfony\Component\HttpKernel\Exception {
+    class BadRequestHttpException extends \RuntimeException {}
+}
+
+namespace Shopware\Storefront\Page\Checkout\Offcanvas {
+    class OffcanvasCartPageLoadedEvent extends \Shopware\Storefront\Page\Product\ProductPageLoadedEvent {}
 }
