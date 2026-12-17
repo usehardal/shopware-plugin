@@ -12,7 +12,6 @@ use Hardal\Analytics\Storefront\CustomerIdentity;
 use Hardal\Analytics\Storefront\HardalRequest;
 use Hardal\Analytics\Storefront\StorefrontRequest;
 use Hardal\Analytics\Storefront\TrackerMarkupRenderer;
-use JsonException;
 use Shopware\Core\Checkout\Cart\LineItem\LineItem;
 use Shopware\Core\Content\Product\ProductEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
@@ -63,7 +62,7 @@ final class HardalTwigExtension extends AbstractExtension
         }
 
         $private = $events !== [];
-        $identity = $private && $customer !== null && $config?->identifyEnabled
+        $identity = $customer !== null && $private && $config?->identifyEnabled
             ? (new CustomerIdentity())->payload($customer)
             : null;
         foreach (HardalRequest::pageEventKeys() as $key) {
@@ -290,7 +289,7 @@ final class HardalTwigExtension extends AbstractExtension
                 $data,
                 JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
             );
-        } catch (JsonException) {
+        } catch (\JsonException) {
             return '';
         }
     }

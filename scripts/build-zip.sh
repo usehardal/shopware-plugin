@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "${TARGET}/src" "${DIST}"
-cp "${ROOT}/composer.json" "${ROOT}/LICENSE" "${ROOT}/README.md" "${TARGET}/"
+cp "${ROOT}/composer.json" "${ROOT}/LICENSE" "${ROOT}/README.md" "${ROOT}/.shopware-extension.yml" "${TARGET}/"
 cp -a "${ROOT}/src/." "${TARGET}/src/"
 
 rm -f "${ZIP}"
@@ -36,6 +36,8 @@ required = [
     "HardalAnalytics/LICENSE",
     "HardalAnalytics/README.md",
     "HardalAnalytics/src/HardalAnalytics.php",
+    "HardalAnalytics/.shopware-extension.yml",
+    "HardalAnalytics/src/Resources/config/plugin.png",
     "HardalAnalytics/src/Resources/config/config.xml",
     "HardalAnalytics/src/Resources/config/services.xml",
     "HardalAnalytics/src/Resources/public/hardal-analytics.js",

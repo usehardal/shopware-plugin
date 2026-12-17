@@ -31,10 +31,15 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Throwable;
 
 final class HardalStorefrontSubscriber implements EventSubscriberInterface
 {
+    /**
+     * Below Shopware's CacheResponseSubscriber::setResponseCache (-1500), which calls
+     * setSharedMaxAge on cacheable routes and would otherwise turn our header public.
+     */
+    public const PRIVATE_MARKUP_PRIORITY = -2000;
+
     private readonly ShopwareLineMapper $lines;
 
     private readonly EventPayloadFactory $events;
@@ -56,12 +61,6 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
         $this->purchases = new PurchaseDedup();
         $this->authEvents = new AuthEventQueue();
     }
-
-    /**
-     * Below Shopware's CacheResponseSubscriber::setResponseCache (-1500), which calls
-     * setSharedMaxAge on cacheable routes and would otherwise turn our header public.
-     */
-    public const PRIVATE_MARKUP_PRIORITY = -2000;
 
     public static function getSubscribedEvents(): array
     {
@@ -216,7 +215,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             if ($orderCurrency !== null && $orderCurrency->getIsoCode() !== '') {
                 $currency = $orderCurrency->getIsoCode();
             }
-        } catch (Throwable) {
+        } catch (\Throwable) {
             // Keep the sales-channel currency when the order currency is not loaded.
         }
 
@@ -270,7 +269,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
                 'id' => $order->getId(),
                 'customFields' => $this->purchases->mark($order->getCustomFields()),
             ]], $context->getContext());
-        } catch (Throwable) {
+        } catch (\Throwable) {
             // Keep the finish page usable if the order flag cannot be saved.
         }
     }
@@ -343,7 +342,7 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
             $criteria->addAssociation('manufacturer');
             $criteria->addAssociation('options');
             $result = $this->products->search($criteria, $context);
-        } catch (Throwable) {
+        } catch (\Throwable) {
             return [];
         }
 
@@ -361,8 +360,8 @@ final class HardalStorefrontSubscriber implements EventSubscriberInterface
     private function categoryLabel(string $categoryId, SalesChannelContext $context): string
     {
         try {
-            $category = $this->categories->search(new Criteria([$categoryId]), $context->getContext())->first();
-        } catch (Throwable) {
+            $category = $this->categories->search(new Criteria([$categoryId]), $context->getContext())->getEntities()->first();
+        } catch (\Throwable) {
             return '';
         }
 

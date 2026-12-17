@@ -1,0 +1,15 @@
+# Findings that depend on the Shopware version, for a plugin that supports 6.5 to 6.7.
+validation:
+  ignore:
+    # The cookie event and structs exist from 6.7. The plugin registers this listener only
+    # when the event class exists, and uses the cookie provider below on older versions.
+    - identifier: phpstan/class.notFound
+      path: src/Cookie/HardalCookieRegistrar.php
+    # The cookie provider interface is how 6.5 and 6.6 add cookies. It is deprecated for 6.9.
+    - identifier: phpstan/class.implementsDeprecatedInterface
+      path: src/Storefront/Cookie/HardalCookieProvider.php
+    - identifier: phpstan/parameter.deprecatedInterface
+      path: src/Storefront/Cookie/HardalCookieProvider.php
+    # Listing results are typed as products only in newer versions; older ones need the check.
+    - identifier: phpstan/instanceof.alwaysTrue
+      path: src/Storefront/Subscriber/HardalStorefrontSubscriber.php

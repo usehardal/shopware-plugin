@@ -250,10 +250,12 @@ namespace Shopware\Core\Framework\DataAbstractionLayer\Search {
 
     class EntitySearchResult
     {
-        public function first(): ?\Shopware\Core\Framework\DataAbstractionLayer\Entity { return null; }
+        public function getEntities(): \Shopware\Core\Framework\DataAbstractionLayer\EntityCollection { return new \Shopware\Core\Framework\DataAbstractionLayer\EntityCollection(); }
+    }
 
-        /** @return iterable<mixed> */
-        public function getEntities(): iterable { return []; }
+    class IdSearchResult
+    {
+        public function firstId(): ?string { return null; }
     }
 }
 
@@ -282,6 +284,22 @@ namespace Shopware\Core\Framework\DataAbstractionLayer {
         {
             return new \Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult();
         }
+
+        public function searchIds(\Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria $criteria, \Shopware\Core\Framework\Context $context): \Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult
+        {
+            return new \Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult();
+        }
+    }
+
+    /** @implements \IteratorAggregate<mixed> */
+    class EntityCollection implements \IteratorAggregate
+    {
+        /** @param list<mixed> $elements */
+        public function __construct(private array $elements = []) {}
+
+        public function first(): mixed { return $this->elements[0] ?? null; }
+
+        public function getIterator(): \Iterator { return new \ArrayIterator($this->elements); }
     }
 }
 
@@ -394,7 +412,7 @@ namespace Shopware\Core\Checkout\Cart\LineItem {
         public function getPrice(): ?\Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice { return null; }
 
         /** @return array<string, mixed> */
-        public function getPayload(): ?array { return []; }
+        public function getPayload(): array { return []; }
     }
 
     class LineItemCollection implements \IteratorAggregate
@@ -474,10 +492,7 @@ namespace Shopware\Core\Content\Category {
 
 namespace Shopware\Core\Content\Seo\MainCategory {
     /** @implements \IteratorAggregate<int, mixed> */
-    class MainCategoryCollection implements \IteratorAggregate
-    {
-        public function getIterator(): \Iterator { return new \ArrayIterator([]); }
-    }
+    class MainCategoryCollection extends \Shopware\Core\Framework\DataAbstractionLayer\EntityCollection {}
 }
 
 namespace Shopware\Core\Content\Category\Service {
@@ -502,7 +517,6 @@ namespace Shopware\Core\Content\Product {
     {
         public function getProductNumber(): string { return ''; }
 
-        public function getCalculatedPrice(): ?\Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice { return null; }
 
         public function getParentId(): ?string { return null; }
 
@@ -537,7 +551,10 @@ namespace Shopware\Core\Content\Product\Events {
 }
 
 namespace Shopware\Core\Content\Product\SalesChannel {
-    class SalesChannelProductEntity extends \Shopware\Core\Content\Product\ProductEntity {}
+    class SalesChannelProductEntity extends \Shopware\Core\Content\Product\ProductEntity
+    {
+        public function getCalculatedPrice(): ?\Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice { return null; }
+    }
 }
 
 namespace Shopware\Core\Checkout\Customer {
