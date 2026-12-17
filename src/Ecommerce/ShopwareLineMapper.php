@@ -6,18 +6,18 @@ use Shopware\Core\Checkout\Cart\LineItem\LineItem;
 use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
 use Shopware\Core\Content\Product\ProductEntity;
+use Shopware\Core\Content\Product\SalesChannel\SalesChannelProductEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
-use Throwable;
 
 final class ShopwareLineMapper
 {
     public function __construct(
         private readonly ?UrlGeneratorInterface $router = null,
         private readonly ?ProductCategoryPath $categoryPath = null,
-    )
-    {
+    ) {
     }
+
     /**
      * @return array{productId: string, currency: string, item: array<string, mixed>}|null
      */
@@ -80,7 +80,7 @@ final class ShopwareLineMapper
             $lineItem->getLabel(),
             $lineItem->getQuantity(),
             $lineItem->getPrice(),
-            $lineItem->getPayload() ?? [],
+            $lineItem->getPayload(),
             $taxState,
             $enrichment
         );
@@ -130,7 +130,7 @@ final class ShopwareLineMapper
      */
     private function itemFromProduct(ProductEntity $product, SalesChannelContext $context): ?array
     {
-        $price = $product->getCalculatedPrice();
+        $price = $product instanceof SalesChannelProductEntity ? $product->getCalculatedPrice() : null;
         if ($price === null) {
             return null;
         }
@@ -328,7 +328,7 @@ final class ShopwareLineMapper
                 ['productId' => $productId],
                 UrlGeneratorInterface::ABSOLUTE_URL
             );
-        } catch (Throwable) {
+        } catch (\Throwable) {
             return '';
         }
     }

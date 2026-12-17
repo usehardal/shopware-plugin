@@ -21,10 +21,12 @@ use Shopware\Core\Content\Category\CategoryEntity;
 use Shopware\Core\Content\Category\Service\CategoryBreadcrumbBuilder;
 use Shopware\Core\Content\Product\Events\ProductListingResultEvent;
 use Shopware\Core\Content\Product\ProductEntity;
+use Shopware\Core\Content\Product\SalesChannel\SalesChannelProductEntity;
 use Shopware\Core\Content\Seo\MainCategory\MainCategoryCollection;
-use Shopware\Core\Framework\DataAbstractionLayer\Entity;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Shopware\Core\Framework\Plugin\Context\UninstallContext;
 use Shopware\Core\System\SalesChannel\Entity\SalesChannelRepository;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
@@ -49,11 +51,9 @@ final class AcceptanceTest extends TestCase
         $plugin->container = $container;
         $repository = $this->createMock(EntityRepository::class);
         $container->expects(self::once())->method('get')->with('custom_field_set.repository')->willReturn($repository);
-        $result = $this->createMock(EntitySearchResult::class);
-        $entity = $this->createMock(Entity::class);
-        $entity->method('getId')->willReturn('field-set');
-        $result->method('first')->willReturn($entity);
-        $repository->method('search')->willReturn($result);
+        $result = $this->createStub(IdSearchResult::class);
+        $result->method('firstId')->willReturn('field-set');
+        $repository->method('searchIds')->willReturn($result);
         $repository->expects(self::once())->method('delete')->with([['id' => 'field-set']]);
         $keep = $this->createMock(UninstallContext::class);
         $keep->method('keepUserData')->willReturn(true);
@@ -120,11 +120,11 @@ final class AcceptanceTest extends TestCase
         $label = $this->createStub(CategoryEntity::class);
         $label->method('getTranslation')->willReturn('Men');
         $labelResult = $this->createStub(EntitySearchResult::class);
-        $labelResult->method('first')->willReturn($label);
+        $labelResult->method('getEntities')->willReturn(new EntityCollection([$label]));
         $categories = $this->createStub(EntityRepository::class);
         $categories->method('search')->willReturn($labelResult);
 
-        $product = $this->createStub(ProductEntity::class);
+        $product = $this->createStub(SalesChannelProductEntity::class);
         $product->method('getId')->willReturn('product-1');
         $product->method('getProductNumber')->willReturn('SKU-1');
         $product->method('getCalculatedPrice')->willReturn(new CalculatedPrice());
@@ -144,7 +144,7 @@ final class AcceptanceTest extends TestCase
                 $request->attributes->set($key, $value);
             }
             $listing = $this->createStub(EntitySearchResult::class);
-            $listing->method('getEntities')->willReturn([$product]);
+            $listing->method('getEntities')->willReturn(new EntityCollection([$product]));
             $event = $this->createStub(ProductListingResultEvent::class);
             $event->method('getRequest')->willReturn($request);
             $event->method('getResult')->willReturn($listing);

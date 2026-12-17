@@ -38,12 +38,7 @@ final class OrderTrackingCustomFieldInstaller
     {
         $criteria = new Criteria();
         $criteria->addFilter(new EqualsFilter('name', OrderTrackingCustomField::SET_NAME));
-        $existing = $this->customFieldSets->search($criteria, $context)->first();
-        if ($existing === null) {
-            return null;
-        }
-
-        $id = $existing->getId();
+        $id = $this->customFieldSets->searchIds($criteria, $context)->firstId();
 
         return $id !== '' ? $id : null;
     }

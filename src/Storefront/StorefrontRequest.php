@@ -16,7 +16,9 @@ final class StorefrontRequest
         return self::isSensitive('', $parts['path'] ?? '', $query);
     }
 
-    /** @param array<array-key, mixed> $query */
+    /**
+     * @param array<array-key, mixed> $query
+     */
     public static function isSensitive(string $route, string $path, array $query): bool
     {
         if (str_contains($route, 'account.recover') || preg_match('~/account/recover(?:/|$)~i', rawurldecode($path))) {

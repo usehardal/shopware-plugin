@@ -10,7 +10,6 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Symfony\Contracts\Service\ResetInterface;
-use Throwable;
 
 /**
  * One category path per product, whatever page the product is seen on: the category Shopware picks
@@ -19,7 +18,9 @@ use Throwable;
  */
 final class ProductCategoryPath implements ResetInterface
 {
-    /** @var array<string, list<string>> */
+    /**
+     * @var array<string, list<string>>
+     */
     private array $paths = [];
 
     public function __construct(
@@ -51,14 +52,15 @@ final class ProductCategoryPath implements ResetInterface
         try {
             $category = $this->breadcrumbs->getProductSeoCategory($this->withOwnMainCategories($product, $context), $context);
             $breadcrumb = $category === null ? null : $this->breadcrumbs->build($category, $context->getSalesChannel());
-        } catch (Throwable) {
+        } catch (\Throwable) {
             return [];
         }
 
         $names = [];
         foreach ($breadcrumb ?? [] as $name) {
-            if (is_string($name) && trim($name) !== '') {
-                $names[] = trim($name);
+            $name = trim((string) $name);
+            if ($name !== '') {
+                $names[] = $name;
             }
         }
 
